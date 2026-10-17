@@ -7,8 +7,14 @@ import { generateColorByContent } from '../../../utils/index'
 function createUserListNode() {
   // 如果没有注册协作插件或增量同步插件，那么不需要创建
   if (!this.mindMap.cooperate && !this.mindMap.incrementalSync) return
-  this._userListGroup = new G()
-  this.group.add(this._userListGroup)
+  // 绝大多数节点没有协同用户，不为它们创建空的SVG容器
+  if (!this.group || !this.userList || this.userList.length <= 0) return
+  if (!this._userListGroup) {
+    this._userListGroup = new G()
+  }
+  if (!this.group.has(this._userListGroup)) {
+    this.group.add(this._userListGroup)
+  }
 }
 
 // 创建文本头像
@@ -44,6 +50,19 @@ function createImageAvatar(item) {
 
 // 更新渲染
 function updateUserListNode() {
+  if (!this.userList || this.userList.length <= 0) {
+    if (this._userListGroup) {
+      this._userListGroup.clear()
+      this._userListGroup.remove()
+      this._userListGroup = null
+    }
+    if (this._cooperateBorderNode) {
+      this._cooperateBorderNode.remove()
+      this._cooperateBorderNode = null
+    }
+    return
+  }
+  this.createUserListNode()
   if (!this._userListGroup) return
   const { avatarSize } = this.mindMap.opt.cooperateStyle
   this._userListGroup.clear()

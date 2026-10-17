@@ -95,6 +95,9 @@ class MindMapNode {
     this._closeExpandNode = null
     this._fillExpandNode = null
     this._userListGroup = null
+    this._cooperateBorderNode = null
+    this._showExpandBtnTimer = null
+    this._hideExpandBtnTimer = null
     this._lines = []
     this._generalizationList = []
     this._unVisibleRectRegionNode = null
@@ -166,7 +169,8 @@ class MindMapNode {
     this.getSize()
     // 初始需要计算一下概要节点的大小，否则计算布局时获取不到概要的大小
     this.updateGeneralization()
-    this.initDragHandle()
+    // 应用可在实例进入节点树、侧栏等状态容器之前声明其所有权。
+    this.mindMap.emit('node_create', this)
   }
 
   // 支持自定义位置
@@ -532,14 +536,25 @@ class MindMapNode {
     // 更新概要
     this.renderGeneralization(forceRender)
     // 更新协同头像
-    if (this.updateUserListNode) this.updateUserListNode()
+    if (
+      this.updateUserListNode &&
+      (this.userList.length > 0 ||
+        this._userListGroup ||
+        this._cooperateBorderNode)
+    ) {
+      this.updateUserListNode()
+    }
     // 更新节点位置
     const t = this.group.transform()
     // 保存一份当前节点数据快照
     this.nodeDataSnapshot = readonly ? '' : JSON.stringify(this.getData())
     // 节点位置变化才更新，因为即使值没有变化属性设置操作也是耗时的
     if (this.left !== t.translateX || this.top !== t.translateY) {
-      this.group.translate(this.left - t.translateX, this.top - t.translateY)
+      // 纯平移与原点无关，显式原点避免 SVG.js 为默认中心读取 bbox。
+      this.group.transform({
+        translate: [this.left - t.translateX, this.top - t.translateY],
+        origin: [0, 0]
+      }, true)
     }
   }
 
@@ -706,6 +721,8 @@ class MindMapNode {
     if (this.parent) {
       this.parent.removeLine()
     }
+    this.destroyDragHandle()
+    this.clearExpandBtnTimers()
     if (!this.group) return
     if (this.emptyUser) {
       this.emptyUser()

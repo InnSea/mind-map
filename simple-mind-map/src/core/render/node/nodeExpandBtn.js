@@ -106,6 +106,7 @@ function updateExpandBtnPos() {
 
 //  创建展开收缩按钮
 function renderExpandBtn() {
+  if (!this.group) return
   if (this.getChildrenLength() <= 0 || this.isRoot) {
     return
   }
@@ -144,6 +145,14 @@ function renderExpandBtn() {
 
 //  移除展开收缩按钮
 function removeExpandBtn() {
+  if (this._showExpandBtnTimer !== null) {
+    clearTimeout(this._showExpandBtnTimer)
+    this._showExpandBtnTimer = null
+  }
+  if (this._hideExpandBtnTimer !== null) {
+    clearTimeout(this._hideExpandBtnTimer)
+    this._hideExpandBtnTimer = null
+  }
   if (this._expandBtn && this._showExpandBtn) {
     this._expandBtn.remove()
     this._showExpandBtn = false
@@ -154,7 +163,13 @@ function removeExpandBtn() {
 function showExpandBtn() {
   const { alwaysShowExpandBtn, notShowExpandBtn } = this.mindMap.opt
   if (alwaysShowExpandBtn || notShowExpandBtn) return
-  setTimeout(() => {
+  if (this._hideExpandBtnTimer !== null) {
+    clearTimeout(this._hideExpandBtnTimer)
+    this._hideExpandBtnTimer = null
+  }
+  if (this._showExpandBtnTimer !== null) return
+  this._showExpandBtnTimer = setTimeout(() => {
+    this._showExpandBtnTimer = null
     this.renderExpandBtn()
   }, 0)
 }
@@ -163,12 +178,30 @@ function showExpandBtn() {
 function hideExpandBtn() {
   const { alwaysShowExpandBtn, notShowExpandBtn } = this.mindMap.opt
   if (alwaysShowExpandBtn || this._isMouseenter || notShowExpandBtn) return
+  if (this._showExpandBtnTimer !== null) {
+    clearTimeout(this._showExpandBtnTimer)
+    this._showExpandBtnTimer = null
+  }
+  if (!this._expandBtn || !this._showExpandBtn) return
   // 非激活状态且展开状态鼠标移出才隐藏按钮
   let { isActive, expand } = this.getData()
   if (!isActive && expand) {
-    setTimeout(() => {
+    if (this._hideExpandBtnTimer !== null) return
+    this._hideExpandBtnTimer = setTimeout(() => {
+      this._hideExpandBtnTimer = null
       this.removeExpandBtn()
     }, 0)
+  }
+}
+
+function clearExpandBtnTimers() {
+  if (this._showExpandBtnTimer !== null) {
+    clearTimeout(this._showExpandBtnTimer)
+    this._showExpandBtnTimer = null
+  }
+  if (this._hideExpandBtnTimer !== null) {
+    clearTimeout(this._hideExpandBtnTimer)
+    this._hideExpandBtnTimer = null
   }
 }
 
@@ -180,5 +213,6 @@ export default {
   removeExpandBtn,
   showExpandBtn,
   hideExpandBtn,
+  clearExpandBtnTimers,
   sumNode
 }

@@ -30,6 +30,40 @@ const measureText = (text, style) => {
   return g.bbox()
 }
 
+const RICH_TEXT_SIZE_CACHE_MAX = 1000
+
+// 富文本节点通常重复使用相同的内容和样式，尺寸测量结果可以在当前实例内复用。
+function createRichTextNodeSizeCacheKey({
+  text,
+  textAutoWrapWidth,
+  hasCustomWidth,
+  customTextWidth,
+  emptyTextMeasureHeightText,
+  nodeTextStyleList
+}) {
+  return JSON.stringify({
+    text: `${typeof text}:${String(text)}`,
+    textAutoWrapWidth,
+    customTextWidth: hasCustomWidth ? customTextWidth : null,
+    emptyTextMeasureHeightText: `${typeof emptyTextMeasureHeightText}:${String(
+      emptyTextMeasureHeightText
+    )}`,
+    nodeTextStyleList
+  })
+}
+
+function getRichTextNodeSize(cache, key, measure) {
+  const cached = cache.get(key)
+  if (cached) return cached
+  const measured = measure()
+  if (cache.size >= RICH_TEXT_SIZE_CACHE_MAX) {
+    const oldestKey = cache.keys().next().value
+    if (oldestKey !== undefined) cache.delete(oldestKey)
+  }
+  cache.set(key, measured)
+  return measured
+}
+
 // 标签默认的样式
 const defaultTagStyle = {
   radius: 3, // 标签矩形的圆角大小
@@ -255,6 +289,8 @@ function createRichTextNode(specifyText) {
       'fixed'
     this.mindMap.commonCaches.measureRichtextNodeTextSizeEl.style.left =
       '-999999px'
+    this.mindMap.commonCaches.measureRichtextNodeTextSizeEl.style.contain =
+      'layout style'
     this.mindMap.el.appendChild(
       this.mindMap.commonCaches.measureRichtextNodeTextSizeEl
     )
@@ -276,17 +312,35 @@ function createRichTextNode(specifyText) {
   } else {
     el.style.width = ''
   }
-  let { width, height } = el.getBoundingClientRect()
-  // 如果文本为空，那么需要计算一个默认高度
-  if (height <= 0) {
-    div.innerHTML = `<p>${emptyTextMeasureHeightText}</p>`
-    let elTmp = div.children[0]
-    elTmp.classList.add('smm-richtext-node-wrap')
-    height = elTmp.getBoundingClientRect().height
-    div.innerHTML = html
-  }
-  width = Math.min(Math.ceil(width) + 1, textAutoWrapWidth) // 修复getBoundingClientRect方法对实际宽度是小数的元素获取到的值是整数，导致宽度不够文本发生换行的问题
-  height = Math.ceil(height)
+  const cache =
+    this.mindMap.commonCaches.richTextNodeSize ||
+    (this.mindMap.commonCaches.richTextNodeSize = new Map())
+  const cacheKey = createRichTextNodeSizeCacheKey({
+    text,
+    textAutoWrapWidth,
+    hasCustomWidth,
+    customTextWidth: this.customTextWidth,
+    emptyTextMeasureHeightText,
+    nodeTextStyleList
+  })
+  const { width, height } = getRichTextNodeSize(cache, cacheKey, () => {
+    const rect = el.getBoundingClientRect()
+    let measuredWidth = rect.width
+    let measuredHeight = rect.height
+    // 如果文本为空，那么需要计算一个默认高度
+    if (measuredHeight <= 0) {
+      div.innerHTML = `<p>${emptyTextMeasureHeightText}</p>`
+      const elTmp = div.children[0]
+      elTmp.classList.add('smm-richtext-node-wrap')
+      measuredHeight = elTmp.getBoundingClientRect().height
+      div.innerHTML = html
+    }
+    return {
+      // 修复getBoundingClientRect方法对实际宽度是小数的元素获取到的值是整数，导致宽度不够文本发生换行的问题
+      width: Math.min(Math.ceil(measuredWidth) + 1, textAutoWrapWidth),
+      height: Math.ceil(measuredHeight)
+    }
+  })
   g.attr('data-width', width)
   g.attr('data-height', height)
   const foreignObject = createForeignObjectNode({
@@ -709,5 +763,7 @@ export default {
   getNoteContentPosition,
   getNodeIconSize,
   measureCustomNodeContentSize,
-  isUseCustomNodeContent
+  isUseCustomNodeContent,
+  createRichTextNodeSizeCacheKey,
+  getRichTextNodeSize
 }

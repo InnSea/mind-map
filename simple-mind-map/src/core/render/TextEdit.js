@@ -135,10 +135,11 @@ export default class TextEdit {
     })
     this.mindMap.on('node_tree_render_end', () => {
       if (!this.isShowTextEdit()) return
-      if (this.isNeedUpdateTextEditNode) {
-        this.isNeedUpdateTextEditNode = false
-        this.updateTextEditNode()
-      }
+      // Remote incremental renders can replace the edited node without an
+      // afterExecCommand event. Always refresh while editing so the editor
+      // can rebind to the new UID-matched node and retain its draft.
+      this.isNeedUpdateTextEditNode = false
+      this.updateTextEditNode()
     })
   }
 
@@ -427,9 +428,24 @@ export default class TextEdit {
     }
     // 防御性检查：节点可能已被销毁或脱离 DOM，此时 rect 为 (0,0)，
     // 会把编辑器搬到视口左上角，需要直接关闭编辑而不是错误定位
-    const textData = this.currentNode._textData
+    let textData = this.currentNode._textData
+    // A remote render can replace the node instance while this editor is
+    // still open. Rebind by uid after the new render tree becomes available,
+    // preserving the text currently held by the contenteditable element.
+    const uid = this.currentNode.getData && this.currentNode.getData('uid')
+    if (uid && this.mindMap.renderer.findNodeByUid) {
+      const liveNode = this.mindMap.renderer.findNodeByUid(uid)
+      if (liveNode && liveNode !== this.currentNode) {
+        this.currentNode = liveNode
+        textData = liveNode._textData
+      }
+    }
     const gEl = textData && textData.node && textData.node.node
     if (!gEl || !document.contains(gEl)) {
+      if (this.mindMap.incrementalSync?.isApplying?.()) {
+        requestAnimationFrame(() => this.updateTextEditNode())
+        return
+      }
       this.hideEditTextBox()
       return
     }

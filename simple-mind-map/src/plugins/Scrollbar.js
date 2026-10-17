@@ -45,6 +45,7 @@ class Scrollbar {
 
   // 解绑事件
   unBindEvent() {
+    this.updateScrollbar.cancel()
     this.mindMap.off('mousemove', this.onMousemove)
     this.mindMap.off('mouseup', this.onMouseup)
     this.mindMap.off('node_tree_render_end', this.updateScrollbar)

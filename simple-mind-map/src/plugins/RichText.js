@@ -346,13 +346,31 @@ class RichText {
     // setData、re-render 等场景），此时 _textData 可能已无效或对应的 DOM 元素
     // 已不在文档中。如果继续读取 getBoundingClientRect 会得到 (0,0)，
     // 进而把编辑器推到视口左上角，出现"内容飘到左上角"的 bug。
-    const textData = this.node._textData
+    let textData = this.node._textData
+    // IncrementalSync may replace the render tree while the editor remains
+    // open. Rebind the editor to the newly rendered node with the same uid so
+    // its Quill draft and selection survive the render boundary.
+    const uid = this.node.getData && this.node.getData('uid')
+    if (uid && this.mindMap.renderer.findNodeByUid) {
+      const liveNode = this.mindMap.renderer.findNodeByUid(uid)
+      if (liveNode && liveNode !== this.node) {
+        this.node = liveNode
+        textData = liveNode._textData
+      }
+    }
     if (!textData || !textData.node || !textData.node.node) {
+      if (this.mindMap.incrementalSync?.isApplying?.()) {
+        // The replacement tree may finish its RAF after this callback. Retry
+        // once on the next frame so an active draft is not closed prematurely.
+        requestAnimationFrame(() => this.updateTextEditNode())
+        return
+      }
       this.hideEditText()
       return
     }
     const gEl = textData.node.node
     if (!document.contains(gEl)) {
+      if (this.mindMap.incrementalSync?.isApplying?.()) return
       this.hideEditText()
       return
     }

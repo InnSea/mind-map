@@ -302,6 +302,11 @@ export const throttle = (fn, time = 300, ctx) => {
     invoke()
     return true
   }
+  throttled.cancel = () => {
+    clearTimeout(timer)
+    timer = null
+    pendingArgs = null
+  }
   return throttled
 }
 

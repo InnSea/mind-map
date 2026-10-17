@@ -83,6 +83,10 @@ class Render {
     this.renderTree = this.mindMap.opt.data
       ? merge({}, this.mindMap.opt.data)
       : null
+    // Flat data ownership supplied by IncrementalSync while a replacement
+    // tree is waiting for its RAF render. This lets stale editor commands
+    // target the new tree in O(1), without walking a large tree per command.
+    this.renderDataByUid = null
     // 是否重新渲染
     this.reRender = false
     // 是否正在渲染中
@@ -139,9 +143,20 @@ class Render {
   }
 
   // 重新设置思维导图数据
-  setData(data) {
+  setData(data, flatData) {
     this.nodeImageUploadState.clear()
     this.renderTree = data || null
+    // Keep a UID index over the replacement tree. It is deliberately separate
+    // from IncrementalSync.currentData so a local edit can still produce a
+    // diff against the remote baseline.
+    this.renderDataByUid = null
+    if (data) {
+      this.renderDataByUid = {}
+      walk(data, null, item => {
+        const uid = item && item.data && item.data.uid
+        if (uid) this.renderDataByUid[uid] = item.data
+      })
+    }
   }
 
   //   绑定事件
@@ -755,6 +770,7 @@ class Render {
     const data = this.mindMap.command[type](step)
     if (data) {
       this.renderTree = data
+      this.renderDataByUid = null
       this.mindMap.render()
     }
     this.mindMap.emit('data_change', data)
@@ -1810,9 +1826,19 @@ class Render {
 
   //  设置节点是否展开
   setNodeExpand(node, expand) {
-    this.mindMap.execCommand('SET_NODE_DATA', node, {
-      expand
-    })
+    // 旧版 Cooperate 插件只监听 data_change；保留其完整数据同步路径。
+    if (!this.mindMap.incrementalSync) {
+      this.mindMap.execCommand('SET_NODE_DATA', node, {
+        expand
+      })
+      return
+    }
+    const currentExpand = node.nodeData.data.expand !== false
+    const nextExpand = expand !== false
+    node.nodeData.data.expand = expand
+    if (currentExpand !== nextExpand) {
+      this.mindMap.emit('node_expand_change', node, nextExpand)
+    }
     this.mindMap.render()
   }
 
@@ -2142,9 +2168,26 @@ class Render {
 
   //  更新节点数据
   setNodeData(node, data) {
+    if (!node || !data) return
+
+    // A full remote render replaces renderTree before the next RAF. The
+    // editor (and other command callers) can still hold the previous
+    // MindMapNode instance during that window. Keep the pending command on
+    // the current renderTree record so it cannot be written to a detached
+    // node and then discarded by the scheduled render.
+    const uid = node.getData && node.getData('uid')
+    const targetData = uid && this.renderDataByUid && this.renderDataByUid[uid]
+      ? this.renderDataByUid[uid]
+      : node.nodeData.data
     Object.keys(data).forEach(key => {
-      node.nodeData.data[key] = data[key]
+      targetData[key] = data[key]
     })
+    // Keep the active instance current when it still belongs to renderTree.
+    if (node.nodeData && node.nodeData.data !== targetData) {
+      Object.keys(data).forEach(key => {
+        node.nodeData.data[key] = data[key]
+      })
+    }
   }
 
   //  设置节点数据，并判断是否渲染

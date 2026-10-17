@@ -365,7 +365,8 @@ class MindMap {
   initCache() {
     this.commonCaches = {
       measureCustomNodeContentSizeEl: null,
-      measureRichtextNodeTextSizeEl: null
+      measureRichtextNodeTextSizeEl: null,
+      richTextNodeSize: new Map()
     }
   }
 
@@ -705,6 +706,7 @@ class MindMap {
     })
     if (exist) return
     this.extendShapeList.push(shape)
+    if (this.event) this.emit('shape_list_change')
   }
 
   // 删除扩展的形状
@@ -714,6 +716,7 @@ class MindMap {
     })
     if (index !== -1) {
       this.extendShapeList.splice(index, 1)
+      if (this.event) this.emit('shape_list_change')
     }
   }
 

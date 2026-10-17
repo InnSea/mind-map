@@ -2,6 +2,32 @@ import { CONSTANTS } from '../../../constants/constant'
 import { G, Rect } from '@svgdotjs/svg.js'
 import { createForeignObjectNode } from '../../../utils/index'
 
+// 标准富文本由单个 foreignObject 包裹，SVG 边界就是其已设置的宽高。
+// 只复用这个明确结构；组合内容、自定义变换等仍由 SVG 实测。
+export function getKnownRichTextSize(container, textData) {
+  if (!textData || !textData.node || !textData.nodeContent) return null
+  const group = textData.node.node
+  const content = textData.nodeContent.node
+  if (
+    !content || content.nodeName !== 'foreignObject' ||
+    container.node.childNodes.length !== 1 ||
+    container.node.firstChild !== group ||
+    group.childNodes.length !== 1 || group.firstChild !== content ||
+    [group, content].some(el =>
+      el.hasAttribute('transform') || el.style.transform ||
+      el.getAttribute('display') === 'none' || el.style.display === 'none'
+    ) || content.style.width || content.style.height
+  ) return null
+  const width = Number(content.getAttribute('width'))
+  const height = Number(content.getAttribute('height'))
+  // 小数/超大尺寸在 SVG 中会进行精度归一化，保留原生测量结果。
+  if (
+    !Number.isInteger(width) || !Number.isInteger(height) ||
+    width <= 0 || height <= 0 || width > 0x1000000 || height > 0x1000000
+  ) return null
+  return { width, height }
+}
+
 // 根据图片放置位置返回图片和文本的间距值
 function getImgTextMarin(dir, imgWidth, textWidth, imgHeight, textHeight) {
   // 图片和文字节点的间距
@@ -211,7 +237,10 @@ function customNodeContentRealtimeLayout() {
   // 节点形状
   this.shapeNode = this.shapeInstance.createShape()
   this.shapeNode.addClass('smm-node-shape')
-  this.shapeNode.translate(halfBorderWidth, halfBorderWidth)
+  this.shapeNode.transform({
+    translate: [halfBorderWidth, halfBorderWidth],
+    origin: [0, 0]
+  }, true)
   this.style.shape(this.shapeNode)
   this.group.add(this.shapeNode)
   // 渲染一个隐藏的矩形区域，用来触发展开收起按钮的显示
@@ -255,7 +284,10 @@ function layout() {
   // 节点形状
   this.shapeNode = this.shapeInstance.createShape()
   this.shapeNode.addClass('smm-node-shape')
-  this.shapeNode.translate(halfBorderWidth, halfBorderWidth)
+  this.shapeNode.transform({
+    translate: [halfBorderWidth, halfBorderWidth],
+    origin: [0, 0]
+  }, true)
   this.style.shape(this.shapeNode)
   this.group.add(this.shapeNode)
   // 渲染一个隐藏的矩形区域，用来触发展开收起按钮的显示
@@ -472,7 +504,8 @@ function layout() {
   })
   this.group.add(textContentNested)
   // 文字内容整体
-  const { width: bboxWidth, height: bboxHeight } = textContentNested.bbox()
+  const { width: bboxWidth, height: bboxHeight } =
+    getKnownRichTextSize(textContentNested, this._textData) || textContentNested.bbox()
   let translateX = 0
   let translateY = 0
   switch (imgPlacement) {
@@ -499,7 +532,10 @@ function layout() {
       translateY = height / 2 - bboxHeight / 2
       break
   }
-  textContentNested.translate(translateX, translateY)
+  textContentNested.transform({
+    translate: [translateX, translateY],
+    origin: [0, 0]
+  }, true)
   this.addHoverNode(width, height)
   if (this._customContentAddToNodeAdd && this._customContentAddToNodeAdd.el) {
     const foreignObject = createForeignObjectNode(

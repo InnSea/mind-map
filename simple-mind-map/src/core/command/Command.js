@@ -28,6 +28,10 @@ class Command {
     this.addHistory = (...args) => {
       const incrementalSync = this.mindMap.incrementalSync
       if (incrementalSync && incrementalSync.isHistorySuppressed()) return
+      if (incrementalSync && incrementalSync._waitingRenderEnd) {
+        incrementalSync._pendingLocalHistory = true
+        return
+      }
       return throttledAddHistory(...args)
     }
     this.addHistory.flush = throttledAddHistory.flush
@@ -71,9 +75,13 @@ class Command {
       })
       this.mindMap.emit('afterExecCommand', name, ...args)
       if (
-        ['BACK', 'FORWARD', 'SET_NODE_ACTIVE', 'CLEAR_ACTIVE_NODE'].includes(
-          name
-        )
+        [
+          'BACK',
+          'FORWARD',
+          'SET_NODE_ACTIVE',
+          'CLEAR_ACTIVE_NODE',
+          'SET_NODE_EXPAND'
+        ].includes(name)
       ) {
         return
       }

@@ -5,6 +5,8 @@ function initDragHandle() {
   if (!this.checkEnableDragModifyNodeWidth()) {
     return
   }
+  if (this._dragHandleInitialized) return
+  this._dragHandleInitialized = true
   // 拖拽手柄元素
   this._dragHandleNodes = null
   // 手柄元素的宽度
@@ -23,10 +25,25 @@ function initDragHandle() {
   this.dragHandleMousedownLeft = 0
 
   this.onDragMousemoveHandle = this.onDragMousemoveHandle.bind(this)
-  window.addEventListener('mousemove', this.onDragMousemoveHandle)
   this.onDragMouseupHandle = this.onDragMouseupHandle.bind(this)
+  this._dragHandleGlobalEventBound = false
+}
+
+// 仅在实际拖拽期间监听全局事件，避免每个节点常驻监听器
+function bindDragHandleGlobalEvent() {
+  if (this._dragHandleGlobalEventBound) return
+  window.addEventListener('mousemove', this.onDragMousemoveHandle)
   window.addEventListener('mouseup', this.onDragMouseupHandle)
   this.mindMap.on('node_mouseup', this.onDragMouseupHandle)
+  this._dragHandleGlobalEventBound = true
+}
+
+function unBindDragHandleGlobalEvent() {
+  if (!this._dragHandleGlobalEventBound) return
+  window.removeEventListener('mousemove', this.onDragMousemoveHandle)
+  window.removeEventListener('mouseup', this.onDragMouseupHandle)
+  this.mindMap.off('node_mouseup', this.onDragMouseupHandle)
+  this._dragHandleGlobalEventBound = false
 }
 
 // 鼠标移动事件
@@ -78,7 +95,10 @@ function onDragMousemoveHandle(e) {
 
 // 鼠标松开事件
 function onDragMouseupHandle() {
-  if (!this.isDragHandleMousedown) return
+  if (!this.isDragHandleMousedown) {
+    this.unBindDragHandleGlobalEvent()
+    return
+  }
   document.body.style.cursor = this.dragHandleMousedownBodyCursor
   this.group.css({
     cursor: 'default'
@@ -87,6 +107,7 @@ function onDragMouseupHandle() {
   this.dragHandleMousedownX = 0
   this.dragHandleIndex = 0
   this.dragHandleMousedownCustomTextWidth = 0
+  this.unBindDragHandleGlobalEvent()
   this.setData({
     customTextWidth: this.customTextWidth
   })
@@ -120,6 +141,7 @@ function createDragHandleNode() {
       this.dragHandleMousedownBodyCursor = document.body.style.cursor
       this.dragHandleMousedownLeft = this.left
       this.isDragHandleMousedown = true
+      this.bindDragHandleGlobalEvent()
     })
   })
   return list
@@ -127,27 +149,49 @@ function createDragHandleNode() {
 
 // 更新拖拽按钮的显隐和位置尺寸
 function updateDragHandle() {
-  if (!this.checkEnableDragModifyNodeWidth()) return
-  if (!this._dragHandleNodes) {
-    this._dragHandleNodes = this.createDragHandleNode()
+  if (!this.checkEnableDragModifyNodeWidth()) {
+    this.destroyDragHandle()
+    return
   }
   if (this.getData('isActive')) {
+    this.initDragHandle()
+    if (!this._dragHandleNodes) {
+      this._dragHandleNodes = this.createDragHandleNode()
+    }
     this._dragHandleNodes.forEach(node => {
       node.height(this.height)
       this.group.add(node)
     })
     this._dragHandleNodes[1].x(this.width - this.dragHandleWidth)
-  } else {
+  } else if (this._dragHandleNodes) {
     this._dragHandleNodes.forEach(node => {
       node.remove()
     })
+    this._dragHandleNodes = null
+  }
+}
+
+function destroyDragHandle() {
+  if (this.isDragHandleMousedown) {
+    document.body.style.cursor = this.dragHandleMousedownBodyCursor || ''
+  }
+  this.isDragHandleMousedown = false
+  this.unBindDragHandleGlobalEvent()
+  if (this._dragHandleNodes) {
+    this._dragHandleNodes.forEach(node => {
+      node.remove()
+    })
+    this._dragHandleNodes = null
   }
 }
 
 export default {
   initDragHandle,
+  bindDragHandleGlobalEvent,
+  unBindDragHandleGlobalEvent,
   onDragMousemoveHandle,
   onDragMouseupHandle,
   createDragHandleNode,
-  updateDragHandle
+  updateDragHandle,
+  destroyDragHandle
 }

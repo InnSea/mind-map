@@ -32,6 +32,7 @@ class IncrementalSync {
     this._renderReleaseTimer = null
     // 显式标记远端 setData/setFullData，避免依赖时间窗口吞掉真实本地输入
     this._remoteApplyDepth = 0
+    this._pendingLocalHistory = false
     // 绑定事件
     this.bindEvent()
     // 初始化 currentData
@@ -46,6 +47,8 @@ class IncrementalSync {
   bindEvent() {
     this._onDataChange = this.onDataChange.bind(this)
     this.mindMap.on('data_change', this._onDataChange)
+    this._onNodeExpandChange = this.onNodeExpandChange.bind(this)
+    this.mindMap.on('node_expand_change', this._onNodeExpandChange)
     this._onSetData = this.onSetData.bind(this)
     this.mindMap.on('set_data', this._onSetData)
     this._onRenderEnd = this.onRenderEnd.bind(this)
@@ -58,6 +61,7 @@ class IncrementalSync {
 
   unBindEvent() {
     this.mindMap.off('data_change', this._onDataChange)
+    this.mindMap.off('node_expand_change', this._onNodeExpandChange)
     this.mindMap.off('set_data', this._onSetData)
     this.mindMap.off('node_tree_render_end', this._onRenderEnd)
     this.mindMap.off('beforeExecCommand', this._onBeforeExecCommand)
@@ -100,6 +104,16 @@ class IncrementalSync {
       this._renderReleaseTimer = null
       if (renderVersion === this._remoteRenderVersion) {
         this._waitingRenderEnd = false
+        if (this._pendingLocalHistory) {
+          this._pendingLocalHistory = false
+          const command = this.mindMap.command
+          if (command) {
+            // Bypass the leading-edge throttle: the deferred command must
+            // snapshot the replacement tree after RAF, exactly once.
+            if (command.originAddHistory) command.originAddHistory()
+            else command.addHistory()
+          }
+        }
       }
     }, 0)
   }
@@ -158,6 +172,41 @@ class IncrementalSync {
       this._emitTimer = null
       this._emitOps()
     }, this._emitDelay)
+  }
+
+  // 展开状态属于视图协同数据，直接生成单节点操作，避免全量扁平化和 diff。
+  onNodeExpandChange(node, expand) {
+    const nodeData = node && node.nodeData ? node.nodeData.data : null
+    const uid = nodeData ? nodeData.uid : ''
+    if (!uid) return
+
+    const normalizedExpand = expand !== false
+    const updateBaseline = data => {
+      if (!data || !data[uid]) return
+      data[uid].data = data[uid].data || {}
+      data[uid].data.expand = normalizedExpand
+    }
+    updateBaseline(this.currentData)
+    updateBaseline(this._lastEmittedData)
+    if (this._remoteApplyDepth > 0) return
+
+    this.mindMap.emit('incremental_sync_ops', [
+      {
+        action: 'update',
+        uid,
+        flatNode: {
+          data: { expand: normalizedExpand }
+        },
+        changes: {
+          dataSet: { expand: normalizedExpand },
+          dataUnset: [],
+          childrenAdded: [],
+          childrenRemoved: [],
+          childrenOrder: null
+        },
+        isExpandChange: true
+      }
+    ])
   }
 
   _emitOps() {
@@ -324,7 +373,10 @@ class IncrementalSync {
   }
 
   isHistorySuppressed() {
-    return this._waitingRenderEnd || this._remoteApplyDepth > 0
+    // Remote apply is synchronous; only that call stack must suppress history.
+    // After setData returns, local commands during the render window are real
+    // edits and must enter history and incremental sync.
+    return this._remoteApplyDepth > 0
   }
 
   /**
@@ -870,7 +922,10 @@ class IncrementalSync {
     }
 
     this.mindMap.emit('incremental_sync_before_render', treeData)
-    this.mindMap.renderer.setData(treeData)
+    // Keep the flat object as the command data owner while the replacement
+    // tree waits for its RAF render. Stale editor instances can then commit
+    // into this map without an O(N) tree lookup.
+    this.mindMap.renderer.setData(treeData, data)
     this.currentData = data
     this._lastEmittedData = data
     if (!historyRebased) this._resetCommandHistory()
@@ -1088,6 +1143,7 @@ class IncrementalSync {
     this._opsQueue = []
     this._waitingRenderEnd = false
     this._remoteApplyDepth = 0
+    this._pendingLocalHistory = false
     this.currentData = null
     this._lastEmittedData = null
     this.unBindEvent()

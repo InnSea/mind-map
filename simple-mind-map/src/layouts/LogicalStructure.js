@@ -107,6 +107,60 @@ class LogicalStructure extends Base {
 
   //  调整节点top
   adjustTopValue() {
+    if (!this.root) return
+    const nodes = []
+    const stack = [this.root]
+    while (stack.length) {
+      const node = stack.pop()
+      // 自定义坐标与概要继续保留原有调整规则。
+      if (node.hasCustomPosition() || node.checkHasGeneralization()) {
+        this.adjustTopValueByTraversal()
+        return
+      }
+      nodes.push(node)
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        stack.push(node.children[i])
+      }
+    }
+
+    // 一个子树内每次扩高都会向其祖先的兄弟分支贡献偏移。
+    // 先汇总这些贡献，避免为每次扩高反复遍历同一批后代。
+    const expansionSums = new Map()
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i]
+      let expansion = node.getData('expand')
+        ? Math.max(0, (
+            node.childrenAreaHeight2 -
+            this.getMarginY(node.layerIndex + 1) * 2 -
+            node.height
+          ) / 2)
+        : 0
+      node.children.forEach(child => {
+        expansion += expansionSums.get(child)
+      })
+      expansionSums.set(node, expansion)
+    }
+
+    // 父节点先于子节点，继承祖先偏移后只写入一次最终坐标。
+    const offsets = new Map([[this.root, 0]])
+    nodes.forEach(node => {
+      const offset = offsets.get(node)
+      if (offset !== 0) node.top += offset
+      let total = 0
+      node.children.forEach(child => {
+        total += expansionSums.get(child)
+      })
+      let before = 0
+      node.children.forEach(child => {
+        const own = expansionSums.get(child)
+        offsets.set(child, offset + before - (total - before - own))
+        before += own
+      })
+    })
+  }
+
+  // 带特殊位置约束的节点树使用原有遍历算法。
+  adjustTopValueByTraversal() {
     walk(
       this.root,
       null,
