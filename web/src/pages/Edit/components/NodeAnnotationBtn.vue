@@ -90,12 +90,6 @@
     <div
       slot="reference"
       class="toolbarBtn vip"
-      :style="{
-        marginLeft: dir === 'v' || rightHasBtn ? '0px' : '20px',
-        marginTop: dir === 'v' ? '10px' : '0px',
-        marginRight: rightHasBtn ? '20px' : '0px',
-        marginBottom: dir === 'v' && rightHasBtn ? '10px' : '0px'
-      }"
       :class="{
         disabled: activeNodes.length <= 0 || hasGeneralization
       }"
@@ -124,14 +118,6 @@ export default {
   },
   props: {
     isDark: {
-      type: Boolean,
-      default: false
-    },
-    dir: {
-      type: String,
-      default: ''
-    },
-    rightHasBtn: {
       type: Boolean,
       default: false
     }

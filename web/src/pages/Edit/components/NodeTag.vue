@@ -53,6 +53,7 @@ export default {
       tagArr: [],
       tag: '',
       activeNodes: [],
+      tagDraftDirty: false,
       max: 5,
       isMobile: isMobile()
     }
@@ -66,10 +67,12 @@ export default {
   },
   created() {
     this.$bus.$on('node_active', this.handleNodeActive)
+    this.$bus.$on('node_tree_render_end', this.handleRenderEnd)
     this.$bus.$on('showNodeTag', this.handleShowNodeTag)
   },
   beforeDestroy() {
     this.$bus.$off('node_active', this.handleNodeActive)
+    this.$bus.$off('node_tree_render_end', this.handleRenderEnd)
     this.$bus.$off('showNodeTag', this.handleShowNodeTag)
   },
   methods: {
@@ -77,9 +80,25 @@ export default {
 
     handleNodeActive(...args) {
       this.activeNodes = [...args[1]]
+      this.tagDraftDirty = false
       if (this.activeNodes.length > 0) {
         let firstNode = this.activeNodes[0]
         this.tagArr = firstNode.getData('tag') || []
+      } else {
+        this.tagArr = []
+        this.tag = ''
+      }
+    },
+
+    handleRenderEnd(mindMap) {
+      const renderer = mindMap && mindMap.renderer
+      const nodes = renderer && renderer.activeNodeList
+      if (!Array.isArray(nodes)) return
+      this.activeNodes = [...nodes]
+      if (this.activeNodes.length > 0) {
+        if (!this.tagDraftDirty) {
+          this.tagArr = (this.activeNodes[0].getData('tag') || []).slice()
+        }
       } else {
         this.tagArr = []
         this.tag = ''
@@ -95,21 +114,25 @@ export default {
       const text = this.tag.trim()
       if (!text) return
       this.tagArr.push(text)
+      this.tagDraftDirty = true
       this.tag = ''
     },
 
     del(index) {
       this.tagArr.splice(index, 1)
+      this.tagDraftDirty = true
     },
 
     cancel() {
       this.dialogVisible = false
+      this.tagDraftDirty = false
     },
 
     confirm() {
       this.activeNodes.forEach(node => {
         node.setTag(this.tagArr)
       })
+      this.tagDraftDirty = false
       this.cancel()
     }
   }

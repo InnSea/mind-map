@@ -241,10 +241,6 @@
         <div
           slot="reference"
           class="toolbarBtn"
-          :style="{
-            marginRight: dir === 'v' ? '0px' : '20px',
-            marginBottom: dir === 'v' ? '10px' : '0px'
-          }"
           :class="{ disabled: activeNodes.length <= 0 }"
         >
           <span class="icon iconfont iconstar"></span>
@@ -309,8 +305,6 @@
       <NodeAnnotationBtn
         v-if="item === 'annotation' && supportMark"
         :isDark="isDark"
-        :dir="dir"
-        :rightHasBtn="annotationRightHasBtn"
         @setAnnotation="onSetAnnotation"
       ></NodeAnnotationBtn>
       <div
@@ -438,12 +432,6 @@ export default {
           return node.isGeneralization
         }) !== -1
       )
-    },
-    annotationRightHasBtn() {
-      const index = this.list.findIndex(item => {
-        return item === 'annotation'
-      })
-      return index !== -1 && index < this.list.length - 1
     }
   },
   watch: {
@@ -457,6 +445,7 @@ export default {
     this.$bus.$on(customQuickTagsChangeEvent, this.onCustomQuickTagsChange)
     this.$bus.$on('mode_change', this.onModeChange)
     this.$bus.$on('node_active', this.onNodeActive)
+    this.$bus.$on('node_tree_render_end', this.onRenderEnd)
     this.$bus.$on('back_forward', this.onBackForward)
     this.$bus.$on('painter_start', this.onPainterStart)
     this.$bus.$on('painter_end', this.onPainterEnd)
@@ -466,6 +455,7 @@ export default {
     this.$bus.$off(customQuickTagsChangeEvent, this.onCustomQuickTagsChange)
     this.$bus.$off('mode_change', this.onModeChange)
     this.$bus.$off('node_active', this.onNodeActive)
+    this.$bus.$off('node_tree_render_end', this.onRenderEnd)
     this.$bus.$off('back_forward', this.onBackForward)
     this.$bus.$off('painter_start', this.onPainterStart)
     this.$bus.$off('painter_end', this.onPainterEnd)
@@ -619,6 +609,16 @@ export default {
       this.refreshActiveNodeTags()
     },
 
+    // 远端同步重建节点后，node_active 不一定再次触发；从渲染器同步当前选中节点。
+    onRenderEnd(mindMap) {
+      // 事件由 Edit 组件转发并携带 mindMap，避免依赖组件内部实例引用。
+      const renderer = mindMap && mindMap.renderer
+      const nodes = renderer && renderer.activeNodeList
+      if (!Array.isArray(nodes)) return
+      this.activeNodes = [...nodes]
+      this.refreshActiveNodeTags()
+    },
+
     // 刷新当前激活节点的标签（用于高亮已选的快捷标签）
     refreshActiveNodeTags() {
       if (this.activeNodes.length > 0) {
@@ -706,6 +706,7 @@ export default {
 <style lang="less">
 .toolbarNodeBtnList {
   display: flex;
+  gap: 20px;
 
   &.isDark {
     .toolbarBtn {
@@ -735,11 +736,6 @@ export default {
     justify-content: center;
     flex-direction: column;
     cursor: pointer;
-    margin-right: 20px;
-
-    &:last-of-type {
-      margin-right: 0;
-    }
     &:hover {
       &:not(.disabled) {
         .icon {
@@ -779,20 +775,14 @@ export default {
   }
 
   &.v {
-    display: block;
+    flex-direction: column;
+    gap: 10px;
     width: 120px;
-    flex-wrap: wrap;
 
     .toolbarBtn {
       flex-direction: row;
       justify-content: flex-start;
-      margin-bottom: 10px;
       width: 100%;
-      margin-right: 0;
-
-      &:last-of-type {
-        margin-bottom: 0;
-      }
 
       .icon {
         margin-right: 10px;

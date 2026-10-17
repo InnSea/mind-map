@@ -92,8 +92,128 @@
             <el-radio-button label="quality">质量</el-radio-button>
           </el-radio-group>
         </div>
-        <div v-if="platformAiContext" class="promptLabel">
-          补充生成要求（可选）
+        <div
+          v-if="platformAiContext"
+          class="promptLabel promptLabelWithActions"
+        >
+          <span>补充生成要求（可选）</span>
+          <span class="promptActions">
+            <el-button
+              class="promptFavoriteToggle"
+              :class="{ 'is-active': isCurrentPromptFavorite }"
+              size="mini"
+              plain
+              :icon="
+                isCurrentPromptFavorite ? 'el-icon-star-on' : 'el-icon-star-off'
+              "
+              :disabled="promptFavoritesSaving || !aiInput.trim()"
+              @click="togglePromptFavorite"
+            >
+              {{ isCurrentPromptFavorite ? '已收藏' : '收藏提示词' }}
+            </el-button>
+            <el-popover
+              v-model="promptFavoritesVisible"
+              placement="bottom-end"
+              width="360"
+              trigger="click"
+              :popper-class="
+                isDark
+                  ? 'promptFavoritesPopover promptFavoritesPopover--dark'
+                  : 'promptFavoritesPopover'
+              "
+            >
+              <div class="promptFavoritesPanel">
+                <div class="promptFavoritesHeader">
+                  <div class="promptFavoritesTitle">
+                    <i class="el-icon-collection-tag" />
+                    <span>提示词库</span>
+                  </div>
+                  <span class="promptFavoritesCount"
+                    >{{ promptFavorites.length }}/{{ maxPromptFavorites }}</span
+                  >
+                </div>
+                <el-input
+                  v-if="promptFavorites.length"
+                  v-model="promptFavoriteSearch"
+                  class="promptFavoritesSearch"
+                  size="mini"
+                  clearable
+                  prefix-icon="el-icon-search"
+                  placeholder="搜索提示词"
+                />
+                <div v-if="promptFavoritesLoading" class="promptFavoritesEmpty">
+                  <i class="el-icon-loading" />
+                  <span>正在加载...</span>
+                </div>
+                <div
+                  v-else-if="!promptFavorites.length"
+                  class="promptFavoritesEmpty"
+                >
+                  <i class="el-icon-star-off" />
+                  <span>暂无收藏提示词</span>
+                </div>
+                <div
+                  v-else-if="!filteredPromptFavorites.length"
+                  class="promptFavoritesEmpty"
+                >
+                  <i class="el-icon-search" />
+                  <span>没有匹配的提示词</span>
+                </div>
+                <div v-else class="promptFavoritesList">
+                  <div
+                    v-for="favorite in filteredPromptFavorites"
+                    :key="favorite"
+                    class="promptFavoriteItem"
+                    :class="{ 'is-active': favorite === aiInput.trim() }"
+                    role="button"
+                    tabindex="0"
+                    @click="fillPromptFavorite(favorite)"
+                    @keydown.enter.prevent="fillPromptFavorite(favorite)"
+                    @keydown.space.prevent="fillPromptFavorite(favorite)"
+                  >
+                    <div class="promptFavoriteItemMain">
+                      <i class="promptFavoriteItemIcon el-icon-star-on" />
+                      <span class="promptFavoriteText" :title="favorite">{{
+                        favorite
+                      }}</span>
+                    </div>
+                    <div class="promptFavoriteItemActions">
+                      <el-button
+                        class="promptFavoriteUse"
+                        type="text"
+                        size="mini"
+                        icon="el-icon-edit-outline"
+                        @click.stop="fillPromptFavorite(favorite)"
+                      >
+                        填入
+                      </el-button>
+                      <el-button
+                        class="promptFavoriteDelete"
+                        type="text"
+                        size="mini"
+                        icon="el-icon-delete"
+                        title="删除收藏"
+                        :disabled="promptFavoritesSaving"
+                        @click.stop="removePromptFavorite(favorite)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <el-button
+                slot="reference"
+                class="promptLibraryTrigger"
+                size="mini"
+                plain
+                icon="el-icon-collection-tag"
+              >
+                提示词库
+                <span class="promptLibraryCount">{{
+                  promptFavorites.length
+                }}</span>
+              </el-button>
+            </el-popover>
+          </span>
         </div>
         <el-input
           type="textarea"
@@ -255,6 +375,10 @@ const aiSchemaNodeRoles = [
   'expected_result'
 ]
 
+const AI_PROMPT_FAVORITES_KEY = 'aiPromptFavorites'
+const MAX_PROMPT_FAVORITES = 20
+const MAX_PROMPT_LENGTH = 2000
+
 const getAiTagTexts = data => {
   const tags = Array.isArray(data && data.tag) ? data.tag : []
   return tags
@@ -406,6 +530,12 @@ export default {
       clientTipDialogVisible: false,
       createDialogVisible: false,
       aiInput: '',
+      promptFavorites: [],
+      promptFavoriteSearch: '',
+      promptFavoritesVisible: false,
+      promptFavoritesLoading: false,
+      promptFavoritesSaving: false,
+      promptFavoritesLoaded: false,
       aiCreatingMaskVisible: false,
       platformAiContext: null,
       generationMode: 'quality',
@@ -420,6 +550,7 @@ export default {
       generationStopped: false,
 
       mindMapDataCache: '',
+      platformAiOriginalData: null,
       beingAiCreateNodeUid: '',
       beingAiCreateNodeRole: '',
       beingAiCreateAllowedChildRoles: [],
@@ -475,6 +606,20 @@ export default {
       )
       return index === -1 ? 0 : index
     },
+    maxPromptFavorites() {
+      return MAX_PROMPT_FAVORITES
+    },
+    isCurrentPromptFavorite() {
+      const prompt = this.aiInput.trim()
+      return Boolean(prompt && this.promptFavorites.includes(prompt))
+    },
+    filteredPromptFavorites() {
+      const query = this.promptFavoriteSearch.trim().toLowerCase()
+      if (!query) return this.promptFavorites
+      return this.promptFavorites.filter(prompt =>
+        prompt.toLowerCase().includes(query)
+      )
+    },
     generationTimelineProgressStyle() {
       const maxIndex = Math.max(this.generationSteps.length - 1, 1)
       return {
@@ -508,6 +653,11 @@ export default {
         .filter(line => /^\s*(?:#\s+|-\s+)/.test(line)).length
     }
   },
+  watch: {
+    promptFavoritesVisible(visible) {
+      if (!visible) this.promptFavoriteSearch = ''
+    }
+  },
   methods: {
     // 客户端连接检测
     async testConnect() {
@@ -520,6 +670,97 @@ export default {
         console.log(error)
         this.$message.error(this.$t('ai.connectFailed'))
       }
+    },
+
+    normalizePromptFavorites(values) {
+      if (!Array.isArray(values)) return []
+      return [
+        ...new Set(
+          values
+            .map(value =>
+              String(value || '')
+                .trim()
+                .slice(0, MAX_PROMPT_LENGTH)
+            )
+            .filter(Boolean)
+        )
+      ].slice(0, MAX_PROMPT_FAVORITES)
+    },
+
+    async loadPromptFavorites() {
+      if (this.promptFavoritesLoaded || this.promptFavoritesLoading) return
+      this.promptFavoritesLoading = true
+      try {
+        const response = await platformRequest('/api/mindmap/preference')
+        this.promptFavorites = this.normalizePromptFavorites(
+          response?.data?.[AI_PROMPT_FAVORITES_KEY]
+        )
+        this.promptFavoritesLoaded = true
+      } catch (error) {
+        console.warn('加载提示词收藏失败:', error)
+      } finally {
+        this.promptFavoritesLoading = false
+      }
+    },
+
+    async persistPromptFavorites(values) {
+      if (this.promptFavoritesSaving) return false
+      const next = this.normalizePromptFavorites(values)
+      this.promptFavoritesSaving = true
+      try {
+        const response = await platformRequest('/api/mindmap/preference', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            settings: { [AI_PROMPT_FAVORITES_KEY]: next }
+          })
+        })
+        this.promptFavorites = this.normalizePromptFavorites(
+          response?.data?.[AI_PROMPT_FAVORITES_KEY] || next
+        )
+        this.promptFavoritesLoaded = true
+        return true
+      } catch (error) {
+        this.$message.error('提示词收藏保存失败')
+        return false
+      } finally {
+        this.promptFavoritesSaving = false
+      }
+    },
+
+    async togglePromptFavorite() {
+      const prompt = this.aiInput.trim().slice(0, MAX_PROMPT_LENGTH)
+      if (!prompt) return
+      if (this.isCurrentPromptFavorite) {
+        const saved = await this.persistPromptFavorites(
+          this.promptFavorites.filter(item => item !== prompt)
+        )
+        if (saved) this.$message.success('已取消收藏')
+        return
+      }
+      if (this.promptFavorites.length >= MAX_PROMPT_FAVORITES) {
+        this.$message.warning(`最多收藏 ${MAX_PROMPT_FAVORITES} 条提示词`)
+        return
+      }
+      const saved = await this.persistPromptFavorites([
+        prompt,
+        ...this.promptFavorites
+      ])
+      if (saved) this.$message.success('提示词已收藏')
+    },
+
+    async removePromptFavorite(prompt) {
+      const saved = await this.persistPromptFavorites(
+        this.promptFavorites.filter(item => item !== prompt)
+      )
+      if (saved) this.$message.success('已删除收藏')
+    },
+
+    fillPromptFavorite(prompt) {
+      this.aiInput = String(prompt || '').slice(0, MAX_PROMPT_LENGTH)
+      this.promptFavoriteSearch = ''
+      this.promptFavoritesVisible = false
+      this.$message.success('已回填提示词')
     },
 
     // 检测ai是否可用
@@ -560,6 +801,7 @@ export default {
           this.documentCount = linkedDocuments.length
           const linkedDocumentIds = linkedDocuments.map(item => item.id)
           this.selectedDocumentIds = [...new Set(linkedDocumentIds)]
+          this.loadPromptFavorites()
           this.createDialogVisible = true
           return
         } catch (error) {
@@ -581,6 +823,8 @@ export default {
     closeAiCreateDialog() {
       this.createDialogVisible = false
       this.aiInput = ''
+      this.promptFavoriteSearch = ''
+      this.promptFavoritesVisible = false
     },
 
     async toggleAllDocuments(checked) {
@@ -696,32 +940,44 @@ export default {
           this.aiCreatingImages = Array.isArray(data.images) ? data.images : []
           this.loopRenderOnAiCreating()
         },
-        onError: data => {
-          if (this.generationStopped) return
-          this.generationFailed = true
-          this.aiInstance?.stop?.()
-          this.isAiCreating = false
-          this.commitCurrentAiGeneration()
-          this.resetOnAiCreatingStop()
-          this.resetOnRenderEnd()
-          this.$message.error(data.message || this.$t('ai.generationFailed'))
-        },
-        onDone: () => {
-          if (this.generationFailed) return
-          if (!this.aiCreatingContent.trim()) {
-            this.commitCurrentAiGeneration()
-            this.resetOnAiCreatingStop()
-            this.resetOnRenderEnd()
-            this.$message.error(this.$t('ai.generationFailed'))
-            return
-          }
-          this.resetOnAiCreatingStop()
-          this.loopRenderOnAiCreating(true)
-        }
+        onError: data => this.failPlatformAiGeneration(data),
+        onDone: data => this.completePlatformAiGeneration(data, false)
       })
       this.aiInstance = {
         stop: () => stream && stream.abort && stream.abort()
       }
+    },
+
+    failPlatformAiGeneration(data = {}) {
+      if (this.generationStopped || this.generationFailed) return
+      this.generationFailed = true
+      this.aiInstance?.stop?.()
+      const original = this.platformAiOriginalData
+      this.resetOnAiCreatingStop()
+      this.resetAiCreatePartDialog()
+      this.resetOnRenderEnd()
+      if (original) this.renderAiPreviewData(original)
+      this.$message.error(data.message || '用例生成未通过校验，已保留原导图')
+    },
+
+    completePlatformAiGeneration(data = {}, isPartGeneration = false) {
+      if (this.generationFailed || this.generationStopped) return
+      if (!data.success || !data.validation?.valid || !data.root?.data) {
+        this.failPlatformAiGeneration({ message: '生成服务未返回通过校验的用例，请重试' })
+        return
+      }
+      this.stopAiRenderTimer()
+      this.unbindAiRenderEnd()
+      this.isLoopRendering = false
+      const root = data.root
+      this.addUid(root)
+      const result = isPartGeneration
+        ? this.addToTargetNode(root.children || [])
+        : this.collapseCompletedModules(root, true)
+      this.commitAiRenderData(result, !isPartGeneration)
+      this.resetOnAiCreatingStop()
+      this.resetAiCreatePartDialog()
+      this.resetOnRenderEnd()
     },
 
     startGenerationProgress(stage, status) {
@@ -772,6 +1028,9 @@ export default {
     },
 
     beginAiRenderPreview() {
+      this.platformAiOriginalData = this.platformAiContext
+        ? JSON.parse(JSON.stringify(this.mindMap.getData()))
+        : null
       const addHistory = this.mindMap?.command?.addHistory
       if (addHistory && typeof addHistory.flush === 'function') {
         addHistory.flush()
@@ -893,6 +1152,7 @@ export default {
       this.aiCreatingContent = ''
       this.aiCreatingImages = []
       this.mindMapDataCache = ''
+      this.platformAiOriginalData = null
       this.beingAiCreateNodeUid = ''
       this.beingAiCreateNodeRole = ''
       this.beingAiCreateAllowedChildRoles = []
@@ -1388,31 +1648,8 @@ export default {
           this.aiCreatingContent += data.content
           this.loopRenderOnAiCreatingPart()
         },
-        onError: data => {
-          if (this.generationStopped) return
-          this.generationFailed = true
-          this.aiInstance?.stop?.()
-          this.isAiCreating = false
-          this.commitCurrentAiGeneration()
-          this.resetOnAiCreatingStop()
-          this.resetAiCreatePartDialog()
-          this.resetOnRenderEnd()
-          this.$message.error(data.message || this.$t('ai.generationFailed'))
-        },
-        onDone: () => {
-          if (this.generationFailed) return
-          if (!this.aiCreatingContent.trim()) {
-            this.commitCurrentAiGeneration()
-            this.resetOnAiCreatingStop()
-            this.resetAiCreatePartDialog()
-            this.resetOnRenderEnd()
-            this.$message.error(this.$t('ai.generationFailed'))
-            return
-          }
-          this.resetOnAiCreatingStop()
-          this.resetAiCreatePartDialog()
-          this.loopRenderOnAiCreatingPart()
-        }
+        onError: data => this.failPlatformAiGeneration(data),
+        onDone: data => this.completePlatformAiGeneration(data, true)
       })
       this.aiInstance = {
         stop: () => stream && stream.abort && stream.abort()
@@ -1660,6 +1897,96 @@ export default {
     margin-bottom: 8px;
   }
 
+  .promptLabelWithActions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .promptActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+
+    .el-button + .el-button,
+    .el-popover + .el-button {
+      margin-left: 0;
+    }
+  }
+
+  .promptFavoriteToggle,
+  .promptLibraryTrigger {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+  }
+
+  .promptFavoriteToggle {
+    color: #b7791f;
+    border-color: #edc98b;
+    background: #fffaf0;
+
+    &:hover,
+    &:focus {
+      color: #976313;
+      border-color: #dcae5f;
+      background: #fff4dd;
+    }
+
+    &.is-active {
+      color: #a15c00;
+      border-color: #e3a83b;
+      background: #fff1d1;
+    }
+
+    &.is-active:hover,
+    &.is-active:focus {
+      color: #874b00;
+      border-color: #cc8d20;
+      background: #ffe8b0;
+    }
+
+    &.is-disabled,
+    &.is-disabled:hover,
+    &.is-disabled:focus {
+      color: #c0c4cc;
+      border-color: #e4e7ed;
+      background: #f5f7fa;
+    }
+  }
+
+  .promptLibraryTrigger {
+    color: #4c6fff;
+    border-color: #c8d4ff;
+    background: #f7f9ff;
+
+    &:hover,
+    &:focus {
+      color: #3656d4;
+      border-color: #9fb2ff;
+      background: #eef2ff;
+    }
+  }
+
+  .promptLibraryCount {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    margin-left: 3px;
+    padding: 0 4px;
+    border-radius: 8px;
+    color: #4c6fff;
+    background: #e6ecff;
+    font-size: 10px;
+    line-height: 15px;
+  }
+
   .generationModeSection {
     display: flex;
     align-items: center;
@@ -1869,6 +2196,51 @@ export default {
     .linkedDocumentTag {
       background: rgba(64, 158, 255, 0.16);
       color: #79bbff;
+    }
+
+    .promptFavoriteToggle {
+      color: #f2c46d;
+      border-color: #8b6b32;
+      background: rgba(139, 107, 50, 0.16);
+
+      &:hover,
+      &:focus {
+        color: #ffd98a;
+        border-color: #b58b43;
+        background: rgba(181, 139, 67, 0.22);
+      }
+
+      &.is-active {
+        color: #ffd98a;
+        border-color: #b58b43;
+        background: rgba(181, 139, 67, 0.28);
+      }
+
+      &.is-disabled,
+      &.is-disabled:hover,
+      &.is-disabled:focus {
+        color: #737982;
+        border-color: #4c5159;
+        background: #30343a;
+      }
+    }
+
+    .promptLibraryTrigger {
+      color: #9abaff;
+      border-color: #536b9f;
+      background: rgba(76, 111, 255, 0.14);
+
+      &:hover,
+      &:focus {
+        color: #b7ccff;
+        border-color: #718bd0;
+        background: rgba(76, 111, 255, 0.22);
+      }
+    }
+
+    .promptLibraryCount {
+      color: #b7ccff;
+      background: rgba(76, 111, 255, 0.26);
     }
   }
 
@@ -2200,6 +2572,24 @@ export default {
   }
 }
 
+@media (max-width: 520px) {
+  .inputBox {
+    .promptLabelWithActions {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .promptActions {
+      width: 100%;
+
+      .promptFavoriteToggle,
+      .promptLibraryTrigger {
+        flex: 1;
+      }
+    }
+  }
+}
+
 @keyframes activeStepPulse {
   0%,
   100% {
@@ -2229,6 +2619,271 @@ export default {
     .generationStep.active .stepMarker::before,
     .generationStep.active .stepMarker::after {
       animation: none;
+    }
+  }
+}
+</style>
+
+<style lang="less">
+.promptFavoritesPopover {
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(31, 45, 61, 0.14),
+    0 2px 7px rgba(31, 45, 61, 0.08);
+  box-sizing: border-box;
+
+  .promptFavoritesPanel {
+    display: flex;
+    max-height: 340px;
+    flex-direction: column;
+  }
+
+  .promptFavoritesHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+    margin-bottom: 9px;
+    color: #303133;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .promptFavoritesTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    i {
+      color: #4c6fff;
+      font-size: 14px;
+    }
+  }
+
+  .promptFavoritesCount {
+    min-width: 34px;
+    padding: 2px 7px;
+    border-radius: 9px;
+    background: #f2f4f7;
+    color: #7d8490;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 14px;
+    text-align: center;
+    box-sizing: border-box;
+  }
+
+  .promptFavoritesSearch {
+    margin-bottom: 9px;
+
+    .el-input__inner {
+      height: 30px;
+      border-color: #dfe3ea;
+      border-radius: 5px;
+      font-size: 12px;
+      line-height: 30px;
+    }
+
+    .el-input__icon {
+      line-height: 30px;
+    }
+  }
+
+  .promptFavoritesEmpty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 68px;
+    padding: 10px 4px;
+    color: #909399;
+    font-size: 12px;
+    text-align: center;
+
+    i {
+      color: #c0c4cc;
+      font-size: 14px;
+    }
+  }
+
+  .promptFavoritesList {
+    max-height: 246px;
+    padding-right: 2px;
+    overflow-y: auto;
+  }
+
+  .promptFavoriteItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    padding: 4px 7px 6px 8px;
+    border: 1px solid #ebeef5;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.16s, background-color 0.16s, box-shadow 0.16s;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+
+    &:hover,
+    &:focus-visible {
+      border-color: #b8c5ff;
+      background: #f8faff;
+      box-shadow: 0 2px 8px rgba(76, 111, 255, 0.1);
+    }
+
+    &.is-active {
+      border-color: #e3a83b;
+      background: #fffaf0;
+    }
+  }
+
+  .promptFavoriteItemMain {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 7px;
+  }
+
+  .promptFavoriteItemIcon {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: #e3a83b;
+    font-size: 13px;
+  }
+
+  .promptFavoriteText {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    color: #606266;
+    font-size: 12px;
+    line-height: 18px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    word-break: break-all;
+  }
+
+  .promptFavoriteItemActions {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+
+  .promptFavoriteItem .el-button {
+    height: 20px;
+    margin: 0;
+    padding: 0 3px;
+    border-radius: 3px;
+    font-size: 10px;
+    line-height: 20px;
+  }
+
+  .promptFavoriteUse {
+    min-width: 40px;
+    color: #4c6fff;
+
+    [class*='el-icon-'] {
+      margin-right: 2px;
+    }
+
+    &:hover,
+    &:focus {
+      color: #3656d4;
+      background: #eef2ff;
+    }
+  }
+
+  .promptFavoriteDelete {
+    width: 20px;
+    padding: 0;
+    flex-shrink: 0;
+    color: #909399;
+
+    &:hover,
+    &:focus {
+      color: #f56c6c;
+      background: #fef0f0;
+    }
+  }
+}
+
+.promptFavoritesPopover--dark {
+  border-color: #4c5159;
+  background: #2b2f35;
+  color: #e5e7eb;
+
+  .popper__arrow::after {
+    border-bottom-color: #2b2f35 !important;
+    border-left-color: #2b2f35 !important;
+    border-right-color: #2b2f35 !important;
+    border-top-color: #2b2f35 !important;
+  }
+
+  .promptFavoritesHeader {
+    color: #e5e7eb;
+  }
+
+  .promptFavoritesCount {
+    background: #3a3f46;
+    color: #a7abb2;
+  }
+
+  .promptFavoritesTitle i,
+  .promptFavoriteItemIcon {
+    color: #f2c46d;
+  }
+
+  .promptFavoritesSearch .el-input__inner {
+    border-color: #555b64;
+    background: #343940;
+    color: #e5e7eb;
+  }
+
+  .promptFavoriteItem {
+    border-color: #454a52;
+    background: #343940;
+
+    &:hover,
+    &:focus-visible {
+      border-color: #718bd0;
+      background: #3a4050;
+    }
+
+    &.is-active {
+      border-color: #8b6b32;
+      background: rgba(139, 107, 50, 0.16);
+    }
+  }
+
+  .promptFavoriteText {
+    color: #a7abb2;
+  }
+
+  .promptFavoriteUse {
+    color: #9abaff;
+
+    &:hover,
+    &:focus {
+      color: #b7ccff;
+      background: rgba(76, 111, 255, 0.2);
+    }
+  }
+
+  .promptFavoriteDelete {
+    color: #8e959f;
+
+    &:hover,
+    &:focus {
+      color: #ff8c8c;
+      background: rgba(245, 108, 108, 0.16);
     }
   }
 }

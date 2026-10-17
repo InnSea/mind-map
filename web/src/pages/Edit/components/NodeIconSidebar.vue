@@ -107,10 +107,12 @@ export default {
   },
   created() {
     this.$bus.$on('node_active', this.handleNodeActive)
+    this.$bus.$on('node_tree_render_end', this.handleRenderEnd)
     this.$bus.$on('showNodeIcon', this.handleShowNodeIcon)
   },
   beforeDestroy() {
     this.$bus.$off('node_active', this.handleNodeActive)
+    this.$bus.$off('node_tree_render_end', this.handleRenderEnd)
     this.$bus.$off('showNodeIcon', this.handleShowNodeIcon)
   },
   methods: {
@@ -128,6 +130,19 @@ export default {
       } else {
         this.iconList = []
         this.nodeImage = ''
+      }
+    },
+
+    handleRenderEnd(mindMap) {
+      const nodes = mindMap && mindMap.renderer && mindMap.renderer.activeNodeList
+      if (!Array.isArray(nodes)) return
+      this.activeNodes = [...nodes]
+      if (nodes.length === 1) {
+        this.nodeImage = nodes[0].getData('image') || ''
+        this.iconList = (nodes[0].getData('icon') || []).slice()
+      } else {
+        this.nodeImage = nodes.length > 0 ? [] : ''
+        this.iconList = []
       }
     },
 

@@ -127,7 +127,7 @@ import { nodeTagColorMap } from '@/config/nodeTag'
 import { buildUserStatusIconGroup } from '@/config/userStatusOverlay'
 import CustomNodeContent from './CustomNodeContent.vue'
 import Color from './Color.vue'
-import Vue from 'vue'
+import Vue, { markRaw } from 'vue'
 import router from '../../../router'
 import store from '../../../store'
 import i18n from '../../../i18n'
@@ -228,6 +228,7 @@ export default {
       mindMap: null,
       mindMapData: null,
       mindMapConfig: {},
+      preloadedUserIcons: [],
       mindMapInitFrame: null,
       prevImg: '',
       storeConfigTimer: null,
@@ -287,7 +288,10 @@ export default {
     showLoading()
     // this.showNewFeatureInfo()
     this.getData()
-    await this.preloadUserIcons()
+    // 用户头像接口只在宿主接管的 iframe 中使用，独立导图无需等待平台请求。
+    if (window.takeOverApp) {
+      await this.preloadUserIcons()
+    }
     this.init()
     this.$bus.$on('execCommand', this.execCommand)
     this.$bus.$on('paddingChange', this.onPaddingChange)
@@ -420,7 +424,7 @@ export default {
       let hasFileURL = this.hasFileURL()
       let { root, layout, theme, view } = this.mindMapData
       const config = this.mindMapConfig
-      this.mindMap = new MindMap({
+      this.mindMap = markRaw(new MindMap({
         el: this.$refs.mindMapContainer,
         data: root,
         fit: false,
@@ -553,7 +557,8 @@ export default {
             size: 20
           }
         }
-      })
+      }))
+      this.mindMap.on('node_create', markRaw)
       this.mindMap.on('before_set_data', this.syncUserStatusIcons)
       this.mindMap.on('incremental_sync_before_render', this.syncUserStatusIcons)
       this.loadPlugins()
@@ -592,7 +597,12 @@ export default {
         'node_mousedown'
       ].forEach(event => {
         this.mindMap.on(event, (...args) => {
-          this.$bus.$emit(event, ...args)
+          // 渲染结束事件本身不带参数，附带实例供工具栏等 Vue 组件同步最新活动节点。
+          if (event === 'node_tree_render_end') {
+            this.$bus.$emit(event, this.mindMap, ...args)
+          } else {
+            this.$bus.$emit(event, ...args)
+          }
         })
       })
       this.bindSaveEvent()

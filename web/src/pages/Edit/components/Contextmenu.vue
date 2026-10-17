@@ -258,6 +258,7 @@ export default {
       left: 0,
       top: 0,
       node: null,
+      nodeStateVersion: 0,
       type: '',
       isMousedown: false,
       mosuedownX: 0,
@@ -315,9 +316,11 @@ export default {
       return list
     },
     insertNodeBtnDisabled() {
+      this.nodeStateVersion
       return !this.node || this.node.isRoot || this.node.isGeneralization
     },
     upNodeBtnDisabled() {
+      this.nodeStateVersion
       if (!this.node || this.node.isRoot || this.node.isGeneralization) {
         return true
       }
@@ -328,6 +331,7 @@ export default {
       return isFirst
     },
     downNodeBtnDisabled() {
+      this.nodeStateVersion
       if (!this.node || this.node.isRoot || this.node.isGeneralization) {
         return true
       }
@@ -340,13 +344,17 @@ export default {
       return isLast
     },
     isGeneralization() {
+      this.nodeStateVersion
+      if (!this.node) return false
       return this.node.isGeneralization
     },
     hasHyperlink() {
-      return !!this.node.getData('hyperlink')
+      this.nodeStateVersion
+      return !!(this.node && this.node.getData('hyperlink'))
     },
     hasNote() {
-      return !!this.node.getData('note')
+      this.nodeStateVersion
+      return !!(this.node && this.node.getData('note'))
     },
     numberTypeList() {
       return numberTypeList[this.$i18n.locale] || numberTypeList.zh
@@ -355,9 +363,13 @@ export default {
       return numberLevelList[this.$i18n.locale] || numberLevelList.zh
     },
     hasCheckbox() {
+      this.nodeStateVersion
+      if (!this.node) return false
       return !!this.node.getData('checkbox')
     },
     hasNodeLink() {
+      this.nodeStateVersion
+      if (!this.node) return false
       return !!this.node.getData('nodeLink')
     }
   },
@@ -370,6 +382,7 @@ export default {
     this.$bus.$on('mouseup', this.onMouseup)
     this.$bus.$on('translate', this.hide)
     this.$bus.$on('node_mousedown', this.onNodeMousedown)
+    this.mindMap.on('node_tree_render_end', this.onRenderEnd)
   },
   beforeDestroy() {
     this.$bus.$off('node_contextmenu', this.show)
@@ -380,6 +393,7 @@ export default {
     this.$bus.$off('mouseup', this.onMouseup)
     this.$bus.$off('translate', this.hide)
     this.$bus.$off('node_mousedown', this.onNodeMousedown)
+    this.mindMap.off('node_tree_render_end', this.onRenderEnd)
   },
   methods: {
     ...mapMutations(['setLocalConfig']),
@@ -412,6 +426,26 @@ export default {
         this.left = x
         this.top = y
       })
+    },
+
+    // 远端同步会重建节点实例，右键菜单需绑定到最新实例才能刷新属性和禁用状态。
+    onRenderEnd() {
+      if (!this.isShow || !this.node || !this.mindMap.renderer) return
+      const uid = this.node.getData && this.node.getData('uid')
+      const latest = uid && this.mindMap.renderer.findNodeByUid(uid)
+      if (!latest) {
+        this.hide()
+        return
+      }
+      this.node = latest
+      this.nodeStateVersion += 1
+      const number = latest.getData('number')
+      this.numberType = number ? number.type || 1 : ''
+      this.numberLevel = number
+        ? number.level === ''
+          ? 1
+          : number.level
+        : ''
     },
 
     onNodeMousedown() {

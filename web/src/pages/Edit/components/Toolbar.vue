@@ -780,16 +780,19 @@ export default {
         }
       }
 
-      .toolbarBtn {
-        display: flex;
-        justify-content: center;
-        flex-direction: column;
-        cursor: pointer;
+      > .toolbarBtn {
         margin-right: 20px;
 
         &:last-of-type {
           margin-right: 0;
         }
+      }
+
+      .toolbarBtn {
+        display: flex;
+        justify-content: center;
+        flex-direction: column;
+        cursor: pointer;
 
         &:hover {
           &:not(.disabled) {

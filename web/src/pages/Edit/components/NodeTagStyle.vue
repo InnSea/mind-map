@@ -9,6 +9,7 @@
     <div class="row">
       <el-input
         v-model="text"
+        @input="tagDraftDirty = true"
         :placeholder="$t('nodeTagStyle.placeholder')"
         size="mini"
         @blur="updateTagText"
@@ -49,7 +50,8 @@ export default {
       node: null,
       index: 0,
       text: '',
-      fill: ''
+      fill: '',
+      tagDraftDirty: false
     }
   },
   computed: {
@@ -63,6 +65,7 @@ export default {
     this.mindMap.on('translate', this.hide)
     this.mindMap.on('svg_mousedown', this.hide)
     this.mindMap.on('expand_btn_click', this.hide)
+    this.mindMap.on('node_tree_render_end', this.onRenderEnd)
   },
   beforeDestroy() {
     this.mindMap.off('node_tag_click', this.onNodeTagClick)
@@ -70,6 +73,7 @@ export default {
     this.mindMap.off('translate', this.hide)
     this.mindMap.off('svg_mousedown', this.hide)
     this.mindMap.off('expand_btn_click', this.hide)
+    this.mindMap.off('node_tree_render_end', this.onRenderEnd)
   },
   mounted() {
     document.body.appendChild(this.$refs.elRef)
@@ -78,6 +82,7 @@ export default {
     onNodeTagClick(node, tag, index, el) {
       this.node = node
       this.index = index
+      this.tagDraftDirty = false
       if (typeof tag === 'string') {
         this.text = tag
       } else {
@@ -105,6 +110,23 @@ export default {
       this.show = true
     },
 
+    // 远端同步重建节点后，标签编辑浮层重新绑定最新节点实例并刷新内容。
+    onRenderEnd() {
+      if (!this.show || !this.node || !this.mindMap.renderer) return
+      const uid = this.node.getData && this.node.getData('uid')
+      const latest = uid && this.mindMap.renderer.findNodeByUid(uid)
+      const tag = latest && latest.getData('tag') && latest.getData('tag')[this.index]
+      if (!latest || !tag) {
+        this.hide()
+        return
+      }
+      this.node = latest
+      if (!this.tagDraftDirty) {
+        this.text = typeof tag === 'string' ? tag : tag.text
+        this.fill = typeof tag === 'string' || !tag.style ? '' : tag.style.fill || ''
+      }
+    },
+
     updateTagText() {
       const text = this.text.trim()
       if (!text) {
@@ -113,6 +135,7 @@ export default {
       this.updateTagInfo({
         text
       })
+      this.tagDraftDirty = false
     },
 
     updateTagFill(color) {
@@ -122,6 +145,7 @@ export default {
         }
       })
       this.fill = color
+      this.tagDraftDirty = false
     },
 
     updateTagInfo({ text, style }) {
@@ -166,6 +190,7 @@ export default {
       this.index = 0
       this.text = ''
       this.fill = ''
+      this.tagDraftDirty = false
     }
   }
 }

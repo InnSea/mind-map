@@ -588,6 +588,7 @@ export default {
       borderWidthList,
       borderRadiusList,
       activeNodes: [],
+      extendedShapes: [],
       style: {
         shape: '',
         paddingX: 0,
@@ -635,7 +636,7 @@ export default {
     shapeList() {
       return [
         ...(shapeList[this.$i18n.locale] || shapeList.zh),
-        ...this.mindMap.extendShapeList
+        ...this.extendedShapes
           .filter(item => {
             return !['fishHead'].includes(item.name)
           })
@@ -650,7 +651,7 @@ export default {
     },
     shapeListMap() {
       const map2 = {}
-      this.mindMap.extendShapeList.forEach(item => {
+      this.extendedShapes.forEach(item => {
         map2[item.name] = item.path
       })
       return {
@@ -677,18 +678,40 @@ export default {
     }
   },
   created() {
+    this.syncExtendedShapes()
+    this.mindMap.on('shape_list_change', this.syncExtendedShapes)
+    this.mindMap.on('node_tree_render_end', this.onRenderEnd)
     this.$bus.$on('node_active', this.onNodeActive)
   },
   beforeDestroy() {
+    this.mindMap.off('shape_list_change', this.syncExtendedShapes)
+    this.mindMap.off('node_tree_render_end', this.onRenderEnd)
     this.$bus.$off('node_active', this.onNodeActive)
   },
   methods: {
+    syncExtendedShapes() {
+      this.extendedShapes = this.mindMap.extendShapeList.map(item => ({
+        name: item.name,
+        nameShow: item.nameShow,
+        path: item.path
+      }))
+    },
     // 监听节点激活事件
     onNodeActive(...args) {
       this.$nextTick(() => {
         this.activeNodes = [...args[1]]
         this.initNodeStyle()
       })
+    },
+
+    // 远端增量同步会重建渲染节点，但不会重新触发 node_active。
+    // 在渲染完成后从 renderer 获取最新节点，确保样式面板反映远端属性。
+    onRenderEnd() {
+      const nodes = this.mindMap.renderer && this.mindMap.renderer.activeNodeList
+      if (!Array.isArray(nodes)) return
+      this.activeNodes = [...nodes]
+      if (nodes.length <= 0) return
+      this.initNodeStyle()
     },
 
     // 初始节点样式
