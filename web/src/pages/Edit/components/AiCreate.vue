@@ -1,6 +1,25 @@
 <template>
   <div>
-    <!-- 客户端连接失败提示弹窗 -->
+    <el-dialog
+      title="用例生成报告"
+      :visible.sync="generationReportVisible"
+      width="620px"
+      append-to-body
+    >
+      <p>{{ generationReportSummary }}</p>
+      <p>未通过校验的完整用例或生成片段已过滤，请根据以下原因检查缺失内容。</p>
+      <el-table :data="generationReportIssues" max-height="360" size="small">
+        <el-table-column prop="location" label="生成范围" width="140" />
+        <el-table-column prop="title" label="测试点" width="140" />
+        <el-table-column prop="message" label="原因" />
+      </el-table>
+      <p v-if="generationReportTruncated">原因较多，仅展示前 100 条。</p>
+      <span slot="footer"
+        ><el-button size="mini" @click="generationReportVisible = false"
+          >关闭</el-button
+        ></span
+      >
+    </el-dialog>
     <el-dialog
       class="clientTipDialog"
       :title="$t('ai.connectFailedTitle')"
@@ -551,6 +570,12 @@ export default {
 
       mindMapDataCache: '',
       platformAiOriginalData: null,
+      platformAiValidatedResult: null,
+      platformAiRequestId: 0,
+      generationReportVisible: false,
+      generationReportSummary: '',
+      generationReportIssues: [],
+      generationReportTruncated: false,
       beingAiCreateNodeUid: '',
       beingAiCreateNodeRole: '',
       beingAiCreateAllowedChildRoles: [],
@@ -575,6 +600,8 @@ export default {
     this.$bus.$off('ai_create_part', this.showAiCreatePartDialog)
     this.$bus.$off('ai_chat', this.aiChat)
     this.$bus.$off('ai_chat_stop', this.aiChatStop)
+    this.platformAiRequestId += 1
+    this.aiInstance?.stop?.()
     this.stopGenerationTimer()
     this.stopAiRenderTimer()
     this.unbindAiRenderEnd()
@@ -921,63 +948,135 @@ export default {
       this.aiCreatingMaskVisible = true
       this.isAiCreating = true
       this.mindMap.renderer.setRootNodeCenter()
-      this.renderAiPreviewData(this.createAiInitialTree())
+      this.startPlatformGeneration(generate, payload, false)
+    },
 
-      const stream = generate(payload, {
+    platformGenerationCallbacks(isPartGeneration) {
+      const requestId = ++this.platformAiRequestId
+      const active = () =>
+        requestId === this.platformAiRequestId && this.isAiCreating
+      return {
         onStatus: data => {
-          if (this.generationFailed || this.generationStopped) return
-          this.updateGenerationProgress(data)
+          if (active()) this.updateGenerationProgress(data)
         },
-        onDelta: data => {
-          if (this.generationFailed || this.generationStopped) return
-          if (!data.content) return
-          this.markGenerationOutputStarted()
-          this.aiCreatingContent += data.content
-          this.loopRenderOnAiCreating()
+        onPreview: data => {
+          if (active()) this.previewPlatformAiGeneration(data, isPartGeneration)
         },
-        onImages: data => {
-          if (this.generationFailed || this.generationStopped) return
-          this.aiCreatingImages = Array.isArray(data.images) ? data.images : []
-          this.loopRenderOnAiCreating()
+        onError: data => {
+          if (active()) this.failPlatformAiGeneration(data)
         },
-        onError: data => this.failPlatformAiGeneration(data),
-        onDone: data => this.completePlatformAiGeneration(data, false)
-      })
-      this.aiInstance = {
-        stop: () => stream && stream.abort && stream.abort()
+        onDone: data => {
+          if (active())
+            this.completePlatformAiGeneration(data, isPartGeneration)
+        }
       }
+    },
+
+    startPlatformGeneration(request, payload, isPartGeneration) {
+      const callbacks = this.platformGenerationCallbacks(isPartGeneration)
+      try {
+        const stream = request(payload, callbacks)
+        if (this.isAiCreating) {
+          this.aiInstance = { stop: () => stream?.abort?.() }
+        } else {
+          stream?.abort?.()
+        }
+      } catch (error) {
+        callbacks.onError({ message: error.message || '生成请求启动失败' })
+      }
+    },
+
+    platformAiResultTree(data, isPartGeneration, complete = false) {
+      if (
+        !data.validation?.valid ||
+        !data.root?.data ||
+        !data.root.children?.length
+      ) {
+        throw new Error('生成服务未返回通过校验的完整用例')
+      }
+      const root = JSON.parse(JSON.stringify(data.root))
+      this.addUid(root)
+      return isPartGeneration
+        ? this.addToTargetNode(root.children)
+        : this.collapseCompletedModules(root, complete)
+    },
+
+    previewPlatformAiGeneration(data, isPartGeneration) {
+      const result = this.platformAiResultTree(data, isPartGeneration)
+      this.renderAiPreviewData(result)
+      this.platformAiValidatedResult = JSON.parse(JSON.stringify(data))
+      this.markGenerationOutputStarted()
+      this.generationStatus = `已生成 ${data.validation.case_path_count ||
+        0} 条通过校验的用例`
+    },
+
+    showPlatformGenerationReport(validation = {}, message = '') {
+      const count = validation.case_path_count || 0
+      this.generationReportSummary =
+        message ||
+        (count
+          ? `已采用 ${count} 条有效用例，部分内容未完成。`
+          : '没有可采用的完整用例，已保留原导图。')
+      this.generationReportIssues = validation.issues || []
+      this.generationReportTruncated = Boolean(validation.issues_truncated)
+      this.generationReportVisible = true
+    },
+
+    finishPlatformAiGeneration() {
+      this.platformAiRequestId += 1
+      this.resetOnAiCreatingStop()
+      this.resetAiCreatePartDialog()
+      this.resetOnRenderEnd()
     },
 
     failPlatformAiGeneration(data = {}) {
-      if (this.generationStopped || this.generationFailed) return
+      if (!this.isAiCreating) return
       this.generationFailed = true
+      this.platformAiRequestId += 1
       this.aiInstance?.stop?.()
+      const last = this.platformAiValidatedResult
       const original = this.platformAiOriginalData
-      this.resetOnAiCreatingStop()
-      this.resetAiCreatePartDialog()
-      this.resetOnRenderEnd()
-      if (original) this.renderAiPreviewData(original)
-      this.$message.error(data.message || '用例生成未通过校验，已保留原导图')
+      let message = data.message || '生成未完整结束'
+      let validation = data.validation || last?.validation || {}
+      try {
+        if (last) {
+          const isPartGeneration = Boolean(this.mindMapDataCache)
+          this.commitAiRenderData(
+            this.platformAiResultTree(last, isPartGeneration, true),
+            !isPartGeneration
+          )
+          message += `；已保留 ${last.validation.case_path_count ||
+            0} 条有效用例`
+        } else {
+          if (original) this.renderAiPreviewData(original)
+          message += '；已保留原导图'
+        }
+      } catch (error) {
+        if (original) this.renderAiPreviewData(original)
+        message = `${error.message || '生成结果提交失败'}；已保留原导图`
+        validation = { ...validation, case_path_count: 0 }
+      } finally {
+        this.finishPlatformAiGeneration()
+      }
+      this.showPlatformGenerationReport(validation, message)
     },
 
     completePlatformAiGeneration(data = {}, isPartGeneration = false) {
-      if (this.generationFailed || this.generationStopped) return
-      if (!data.success || !data.validation?.valid || !data.root?.data) {
-        this.failPlatformAiGeneration({ message: '生成服务未返回通过校验的用例，请重试' })
+      if (!this.isAiCreating) return
+      if (!data.success) {
+        this.failPlatformAiGeneration({
+          message: '生成未通过校验',
+          validation: data.validation
+        })
         return
       }
+      const result = this.platformAiResultTree(data, isPartGeneration, true)
       this.stopAiRenderTimer()
       this.unbindAiRenderEnd()
-      this.isLoopRendering = false
-      const root = data.root
-      this.addUid(root)
-      const result = isPartGeneration
-        ? this.addToTargetNode(root.children || [])
-        : this.collapseCompletedModules(root, true)
       this.commitAiRenderData(result, !isPartGeneration)
-      this.resetOnAiCreatingStop()
-      this.resetAiCreatePartDialog()
-      this.resetOnRenderEnd()
+      this.finishPlatformAiGeneration()
+      if (data.partial || data.validation.partial)
+        this.showPlatformGenerationReport(data.validation)
     },
 
     startGenerationProgress(stage, status) {
@@ -1028,6 +1127,7 @@ export default {
     },
 
     beginAiRenderPreview() {
+      this.platformAiValidatedResult = null
       this.platformAiOriginalData = this.platformAiContext
         ? JSON.parse(JSON.stringify(this.mindMap.getData()))
         : null
@@ -1153,6 +1253,7 @@ export default {
       this.aiCreatingImages = []
       this.mindMapDataCache = ''
       this.platformAiOriginalData = null
+      this.platformAiValidatedResult = null
       this.beingAiCreateNodeUid = ''
       this.beingAiCreateNodeRole = ''
       this.beingAiCreateAllowedChildRoles = []
@@ -1161,6 +1262,13 @@ export default {
 
     // 停止生成
     stopCreate() {
+      if (this.platformAiContext) {
+        this.generationStopped = true
+        this.failPlatformAiGeneration({
+          message: '已停止生成，未完成的内容未采用'
+        })
+        return
+      }
       this.generationStopped = true
       this.generationFailed = true
       if (this.aiInstance) {
@@ -1636,24 +1744,7 @@ export default {
       this.aiCreatingMaskVisible = true
       this.isAiCreating = true
 
-      const stream = continueMindmap(payload, {
-        onStatus: data => {
-          if (this.generationFailed || this.generationStopped) return
-          this.updateGenerationProgress(data)
-        },
-        onDelta: data => {
-          if (this.generationFailed || this.generationStopped) return
-          if (!data.content) return
-          this.markGenerationOutputStarted()
-          this.aiCreatingContent += data.content
-          this.loopRenderOnAiCreatingPart()
-        },
-        onError: data => this.failPlatformAiGeneration(data),
-        onDone: data => this.completePlatformAiGeneration(data, true)
-      })
-      this.aiInstance = {
-        stop: () => stream && stream.abort && stream.abort()
-      }
+      this.startPlatformGeneration(continueMindmap, payload, true)
     },
 
     validateContinuationChildren(children) {
@@ -1695,8 +1786,10 @@ export default {
     // 将生成的数据添加到指定节点上
     addToTargetNode(newChildren = []) {
       const initData = JSON.parse(this.mindMapDataCache)
+      let found = false
       const walk = node => {
         if (node.data.uid === this.beingAiCreateNodeUid) {
+          found = true
           if (!node.children) {
             node.children = []
           }
@@ -1710,6 +1803,7 @@ export default {
         }
       }
       walk(initData)
+      if (!found) throw new Error('续写目标节点已不存在')
       return initData
     },
 

@@ -15,7 +15,7 @@
 import { mapState } from 'vuex'
 
 // 字数及节点数量统计
-let countEl = document.createElement('div')
+const countEl = document.createElement('template')
 export default {
   props: {
     mindMap: {
@@ -24,9 +24,9 @@ export default {
   },
   data() {
     return {
-      textStr: '',
       words: 0,
-      num: 0
+      num: 0,
+      countRafId: null
     }
   },
   computed: {
@@ -35,42 +35,64 @@ export default {
     })
   },
   watch: {
-    mindMap(value) {
-      if (value) this.onDataChange(value.getData())
-    }
-  },
-  created() {
-    this.$bus.$on('data_change', this.onDataChange)
-    if (this.mindMap) {
-      this.onDataChange(this.mindMap.getData())
+    mindMap: {
+      immediate: true,
+      handler(value, previous) {
+        this.unbindMindMap(previous)
+        this.cancelCountUpdate()
+        if (value) {
+          value.on('data_change', this.scheduleCountUpdate)
+          value.on('node_tree_render_end', this.scheduleCountUpdate)
+        }
+        this.updateCount()
+      }
     }
   },
   beforeDestroy() {
-    this.$bus.$off('data_change', this.onDataChange)
+    this.unbindMindMap(this.mindMap)
+    this.cancelCountUpdate()
   },
   methods: {
-    // 监听数据变化
-    onDataChange(data) {
-      this.textStr = ''
-      this.words = 0
-      this.num = 0
-      this.walk(data)
-      countEl.innerHTML = this.textStr
-      this.words = countEl.textContent.length
+    unbindMindMap(mindMap) {
+      if (!mindMap) return
+      mindMap.off('data_change', this.scheduleCountUpdate)
+      mindMap.off('node_tree_render_end', this.scheduleCountUpdate)
     },
 
-    // 遍历
-    walk(data) {
-      if (!data) return
-      this.num++
-      this.textStr += data.data && data.data.text != null
-        ? String(data.data.text)
-        : ''
-      if (data.children && data.children.length > 0) {
-        data.children.forEach(item => {
-          this.walk(item)
-        })
+    scheduleCountUpdate() {
+      if (this.countRafId !== null) return
+      this.countRafId = window.requestAnimationFrame(() => {
+        this.countRafId = null
+        this.updateCount()
+      })
+    },
+
+    cancelCountUpdate() {
+      if (this.countRafId === null) return
+      window.cancelAnimationFrame(this.countRafId)
+      this.countRafId = null
+    },
+
+    updateCount() {
+      const root = this.mindMap?.renderer?.renderTree
+      const stack = root ? [root] : []
+      let num = 0
+      let words = 0
+      while (stack.length) {
+        const node = stack.pop()
+        const data = node.data || {}
+        let text = data.text == null ? '' : String(data.text)
+        if (data.richText === true) {
+          countEl.innerHTML = text
+          text = countEl.content.textContent || ''
+        }
+        num++
+        words += text.length
+        if (Array.isArray(node.children)) stack.push(...node.children)
       }
+      countEl.innerHTML = ''
+      this.num = num
+      this.words = words
     }
   }
 }
