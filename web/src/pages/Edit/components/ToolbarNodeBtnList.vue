@@ -307,17 +307,36 @@
         :isDark="isDark"
         @setAnnotation="onSetAnnotation"
       ></NodeAnnotationBtn>
-      <div
+      <el-popover
         v-if="item === 'ai'"
-        class="toolbarBtn"
-        :class="{
-          disabled: hasGeneralization
-        }"
-        @click="aiCrate"
+        v-model="aiPopoverShow"
+        placement="bottom"
+        trigger="click"
+        popper-class="mindmapAiActionsPopover"
       >
-        <span class="icon iconfont iconAIshengcheng"></span>
-        <span class="text">{{ $t('toolbar.ai') }}</span>
-      </div>
+        <div class="mindmapAiActions" :class="{ isDark }">
+          <button type="button" :disabled="hasGeneralization" @click="aiCrate">
+            <i class="el-icon-magic-stick" />
+            <span><strong>生成用例</strong><small>根据需求生成导图用例</small></span>
+          </button>
+          <button type="button" :disabled="!canExecuteSelection" @click="executeSelection">
+            <i class="el-icon-video-play" />
+            <span><strong>执行用例</strong><small>{{ executionHint }}</small></span>
+          </button>
+        </div>
+        <div
+          slot="reference"
+          class="toolbarBtn"
+          role="button"
+          tabindex="0"
+          @click.stop
+          @keydown.enter.prevent="aiPopoverShow = !aiPopoverShow"
+          @keydown.space.prevent="aiPopoverShow = !aiPopoverShow"
+        >
+          <span class="icon iconfont iconAIshengcheng"></span>
+          <span class="text">{{ $t('toolbar.ai') }}</span>
+        </div>
+      </el-popover>
     </template>
   </div>
 </template>
@@ -401,6 +420,7 @@ export default {
       isFullDataFile: false,
       timer: null,
       isInPainter: false,
+      aiPopoverShow: false,
       quickTagGroups,
       quickTagPopoverShow: false,
       customQuickTags: [],
@@ -432,6 +452,22 @@ export default {
           return node.isGeneralization
         }) !== -1
       )
+    },
+    supportsScopeExecution() {
+      return Boolean(
+        window.takeOverApp &&
+          typeof window.parent.openMindmapScopeExecution === 'function'
+      )
+    },
+    canExecuteSelection() {
+      return this.supportsScopeExecution && this.activeNodes.length > 0 && !this.hasGeneralization
+    },
+    executionHint() {
+      if (!this.supportsScopeExecution) return '请在用例导图中使用'
+      if (this.hasGeneralization) return '请选择普通导图节点'
+      return this.activeNodes.length
+        ? `基于已选的 ${this.activeNodes.length} 个节点确认计划`
+        : '请先在导图中选择节点'
     }
   },
   watch: {
@@ -697,13 +733,53 @@ export default {
 
     // AI生成整体
     aiCrate() {
+      if (this.hasGeneralization) return
+      this.aiPopoverShow = false
       this.$bus.$emit('ai_create_all')
+    },
+    executeSelection() {
+      if (!this.canExecuteSelection) return
+      this.aiPopoverShow = false
+      window.parent.openMindmapScopeExecution(
+        this.activeNodes.map(node => node.getData('uid'))
+      )
     }
   }
 }
 </script>
 
 <style lang="less">
+.mindmapAiActionsPopover {
+  padding: 6px;
+}
+.mindmapAiActions {
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px;
+    border: 0;
+    border-radius: 6px;
+    text-align: left;
+    background: transparent;
+    color: #303133;
+    cursor: pointer;
+    font: inherit;
+    i { font-size: 20px; color: #409eff; }
+    span { display: flex; flex-direction: column; gap: 5px; }
+    strong { font-size: 13px; font-weight: 500; }
+    small { color: #909399; font-size: 11px; }
+    &:hover:not(:disabled) { background: #ecf5ff; }
+    &:disabled { cursor: not-allowed; color: #b6bac2; i { color: #b6bac2; } }
+    &:focus-visible { outline: 2px solid #409eff; }
+  }
+  &.isDark button { color: #ddd; &:hover:not(:disabled) { background: #303b4b; } }
+}
 .toolbarNodeBtnList {
   display: flex;
   gap: 20px;
