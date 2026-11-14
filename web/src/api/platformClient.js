@@ -20,9 +20,14 @@ export function getPlatformContext() {
     return { apiBase: '/', token: null, groupId: null, isPublic: false }
   }
 
+  if (window.mindmapStandaloneHost) {
+    return { apiBase: '/', token: null, groupId: null, isPublic: true }
+  }
+
   try {
     const parentWindow = getParentWindow()
-    const parentProvider = parentWindow && parentWindow.getMindmapPlatformContext
+    const parentProvider =
+      parentWindow && parentWindow.getMindmapPlatformContext
     const localProvider = window.getMindmapPlatformContext
     const configuredContext = window.mindmapPlatformContext
     const context =
@@ -142,7 +147,9 @@ function isUnauthorizedPayload(payload) {
 }
 
 function createResponseError(response, payload) {
-  const fallback = response.ok ? '平台接口调用失败' : `请求失败 (${response.status})`
+  const fallback = response.ok
+    ? '平台接口调用失败'
+    : `请求失败 (${response.status})`
   return new PlatformRequestError(getPayloadMessage(payload, fallback), {
     code: payload && typeof payload === 'object' ? payload.code : undefined,
     status: response.status,
@@ -151,6 +158,12 @@ function createResponseError(response, payload) {
 }
 
 export async function platformRequest(path, options = {}) {
+  if (typeof window !== 'undefined' && window.mindmapStandaloneHost) {
+    if (typeof window.mindmapStandaloneRequest !== 'function') {
+      throw new PlatformRequestError('当前编辑器未配置此操作')
+    }
+    return window.mindmapStandaloneRequest(path, options)
+  }
   const response = await platformFetch(path, options)
   const payload = await readResponsePayload(response)
 
