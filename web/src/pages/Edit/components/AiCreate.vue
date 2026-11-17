@@ -101,16 +101,6 @@
             当前导图暂无关联文档
           </div>
         </div>
-        <div v-if="platformAiContext" class="generationModeSection">
-          <div class="generationModeLabel">生成模式</div>
-          <el-radio-group
-            v-model="generationMode"
-            class="generationModeControl"
-          >
-            <el-radio-button label="fast">快速</el-radio-button>
-            <el-radio-button label="quality">质量</el-radio-button>
-          </el-radio-group>
-        </div>
         <div
           v-if="platformAiContext"
           class="promptLabel promptLabelWithActions"
@@ -557,7 +547,6 @@ export default {
       promptFavoritesLoaded: false,
       aiCreatingMaskVisible: false,
       platformAiContext: null,
-      generationMode: 'quality',
       selectedDocumentIds: [],
       documentNodes: [],
       documentCount: 0,
@@ -816,7 +805,6 @@ export default {
             return
           }
           this.platformAiContext = context
-          this.generationMode = 'quality'
           const linkedDocuments = Array.isArray(context.documents)
             ? context.documents.filter(item => item.isLinked !== false)
             : []
@@ -934,7 +922,6 @@ export default {
       }
       const payload = {
         mindmap_id: this.platformAiContext.mindmapId,
-        generation_mode: this.generationMode,
         prompt: aiInputText || null,
         document_ids: [...this.selectedDocumentIds]
       }
@@ -2081,67 +2068,6 @@ export default {
     line-height: 15px;
   }
 
-  .generationModeSection {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 18px;
-  }
-
-  .generationModeLabel {
-    color: #303133;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .generationModeControl {
-    display: flex;
-    width: 168px;
-    padding: 2px;
-    border: 1px solid #dcdfe6;
-    border-radius: 4px;
-    background: #f5f7fa;
-    box-sizing: border-box;
-  }
-
-  .generationModeControl /deep/ .el-radio-button {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .generationModeControl /deep/ .el-radio-button__inner {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 25px;
-    padding: 0 12px;
-    border: 0 !important;
-    border-radius: 3px !important;
-    background: transparent;
-    color: #606266;
-    font-size: 13px;
-    font-weight: 400;
-    line-height: 25px;
-    box-shadow: none !important;
-    box-sizing: border-box;
-    transition: color 160ms ease, background-color 160ms ease;
-
-    &:hover {
-      color: #409eff;
-    }
-  }
-
-  .generationModeControl
-    /deep/
-    .el-radio-button__orig-radio:checked
-    + .el-radio-button__inner {
-    background: #d9ecff;
-    color: #1682e8;
-    font-weight: 500;
-    box-shadow: inset 0 0 0 1px #b3d8ff !important;
-  }
-
   .documentList {
     max-height: 260px;
     overflow-y: auto;
@@ -2235,8 +2161,7 @@ export default {
 .createDialog.isDark {
   .inputBox {
     .documentTitle,
-    .promptLabel,
-    .generationModeLabel {
+    .promptLabel {
       color: #e5e7eb;
     }
 
@@ -2254,29 +2179,6 @@ export default {
     .documentEmpty {
       border-color: #555b64;
       background: #30343a;
-    }
-
-    .generationModeControl {
-      border-color: #4c5159;
-      background: #30343a;
-    }
-
-    .generationModeControl /deep/ .el-radio-button__inner {
-      background: transparent;
-      color: #a7abb2;
-
-      &:hover {
-        color: #79bbff;
-      }
-    }
-
-    .generationModeControl
-      /deep/
-      .el-radio-button__orig-radio:checked
-      + .el-radio-button__inner {
-      background: rgba(64, 158, 255, 0.28);
-      color: #9ac9ff;
-      box-shadow: inset 0 0 0 1px rgba(121, 187, 255, 0.42) !important;
     }
 
     .documentItem {
