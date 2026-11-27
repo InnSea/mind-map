@@ -209,11 +209,12 @@ function createIconNode() {
     return []
   }
   let iconSize = this.mindMap.themeConfig.iconSize
-  return _data.icon.map(item => {
+  const icons = _data.icon.map(item => {
     let src = iconsSvg.getNodeIconListIcon(
       item,
       this.mindMap.opt.iconList || []
     )
+    if (!src) return null
     // 从SVG中提取自定义宽高比例
     const widthRatioMatch = /^<svg\b[^>]*\bdata-width-ratio=["']([\d.]+)["']/i.exec(src)
     const heightRatioMatch = /^<svg\b[^>]*\bdata-height-ratio=["']([\d.]+)["']/i.exec(src)
@@ -247,6 +248,7 @@ function createIconNode() {
       height: h
     }
   })
+  return icons.filter(Boolean)
 }
 
 // 创建富文本节点

@@ -1,4 +1,4 @@
-import { platformRequest } from '@/api/platformClient'
+import { getPlatformContext, platformRequest } from '@/api/platformClient'
 
 function adjustColor(color, amount) {
   const hex = color.replace('#', '')
@@ -64,64 +64,70 @@ function stringToColor(str) {
   return colors[Math.abs(hash) % colors.length]
 }
 
+async function loadIconUsers() {
+  if (window.caseMindmapHost) {
+    const { data } = await platformRequest('/api/mindmap/user-icons')
+    return data
+  }
+
+  const [userResult, groupResult] = await Promise.all([
+    platformRequest('/api/auth/user/list?page=1&size=1000'),
+    platformRequest('/api/auth/group/all')
+  ])
+  if (userResult.code !== 0 || !Array.isArray(userResult.data)) return []
+  const groups =
+    groupResult.code === 0 && Array.isArray(groupResult.data)
+      ? groupResult.data
+      : []
+  const groupNames = new Map(groups.map(group => [group.id, group.name]))
+  return userResult.data
+    .filter(user => user.name && user.is_valid && user.is_del === 0)
+    .map(user => ({
+      user_id: user.id,
+      name: user.name,
+      group_id: user.group_id || 0,
+      group_name: groupNames.get(user.group_id) || '未分组'
+    }))
+}
+
 export default async function loadUserIconList() {
+  const { isPublic, token } = getPlatformContext()
+  if (isPublic && !token) return []
+
   try {
-    const [userResult, groupResult] = await Promise.all([
-      platformRequest('/api/auth/user/list?page=1&size=1000'),
-      platformRequest('/api/auth/group/all')
-    ])
+    const users = await loadIconUsers()
+    if (!Array.isArray(users) || !users.length) return []
 
-    if (userResult.code !== 0 || !Array.isArray(userResult.data)) return []
-
-    const users = userResult.data.filter(
-      user => user.name && user.is_valid && user.is_del === 0
-    )
-
-    const groups =
-      groupResult.code === 0 && Array.isArray(groupResult.data)
-        ? groupResult.data
-        : []
-
-    const groupMap = new Map(groups.map(g => [g.id, g.name]))
-
-    const grouped = {}
-    users.forEach(user => {
-      const gid = user.group_id || 0
-      if (!grouped[gid]) grouped[gid] = []
-      grouped[gid].push({
-        uid: user.id,
-        name: user.name,
+    const groups = new Map()
+    const allIcons = users.map(user => {
+      const groupId = user.group_id
+      if (!groups.has(groupId)) {
+        groups.set(groupId, {
+          name: user.group_name + ' - 用户图标',
+          type: 'userGroup' + groupId,
+          list: []
+        })
+      }
+      const icon = {
+        name: String(user.user_id),
+        text: user.name,
         icon: generateAvatarSvg(user.name, stringToColor(user.name))
-      })
+      }
+      groups.get(groupId).list.push(icon)
+      return icon
     })
 
-    const result = []
-    const entries = Object.entries(grouped).sort(([a], [b]) => {
-      if (a === '0') return 1
-      if (b === '0') return -1
-      return Number(a) - Number(b)
+    const entries = [...groups.entries()].sort(([a], [b]) => {
+      if (a === 0) return 1
+      if (b === 0) return -1
+      return a - b
     })
-    for (const [gid, list] of entries) {
-      const groupName = groupMap.get(Number(gid)) || '未分组'
-      result.push({
-        name: `${groupName} - 用户图标`,
-        type: `userGroup${gid}`,
-        list: list.map(item => ({
-          name: String(item.uid),
-          text: item.name,
-          icon: item.icon
-        }))
-      })
-    }
-    // 兼容老数据：老节点保存的引用是 user_<uid>，需要 type: 'user' 的分组才能命中
+    const result = entries.map(([, group]) => group)
+    // 节点也可以用 user_<uid> 引用用户图标
     result.push({
       name: '全部用户',
       type: 'user',
-      list: users.map(user => ({
-        name: String(user.id),
-        text: user.name,
-        icon: generateAvatarSvg(user.name, stringToColor(user.name))
-      }))
+      list: allIcons
     })
     return result
   } catch (error) {
